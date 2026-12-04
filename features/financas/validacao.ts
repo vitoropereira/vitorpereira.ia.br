@@ -57,8 +57,14 @@ export const notaNova = z.object({
   data_emissao: data,
   valor: dinheiro,
   // Campo em branco vale "não informado" (7%), não zero.
+  // Aceita "0,07" (teclado pt-BR) além de "0.07".
   aliquota: z.preprocess(
-    (v) => (typeof v === "string" && v.trim() === "" ? undefined : v),
+    (v) =>
+      typeof v === "string"
+        ? v.trim() === ""
+          ? undefined
+          : v.trim().replace(",", ".")
+        : v,
     z.coerce
       .number("Alíquota inválida")
       .min(0, "Alíquota entre 0 e 1")

@@ -40,6 +40,7 @@ describe("notaNova", () => {
 
   it("alíquota em branco cai em 7%, não em zero", () => {
     expect(notaNova.parse({ ...ok, aliquota: "" }).aliquota).toBe(0.07);
+    expect(notaNova.parse({ ...ok, aliquota: "0,05" }).aliquota).toBe(0.05);
   });
 
   it.each(["0", "-5", "abc", ""])("rejeita valor %j", (valor) => {
