@@ -12,13 +12,15 @@ const ESTE = relative(root, __filename);
 
 type Arquivo = { caminho: string; conteudo: string };
 
-const ENV = /\bSOCIAL_READER_DATABASE_(URL|CA)\b|\bCONTENT_OS_READ_TOKEN\b/;
+const ENV =
+  /\bSOCIAL_READER_DATABASE_(URL|CA)\b|\bCONTENT_OS_READ_TOKEN\b|\bFINANCAS_DATABASE_(URL|CA)\b/;
 // `queries/` cobre também o import relativo `../queries/readerDb`. O leitor do
-// content-os carrega o token do GitHub, que também é segredo de servidor.
+// content-os carrega o token do GitHub, que também é segredo de servidor. O
+// db e as queries de finanças (papel financas_app, que escreve) idem.
 const MODULO_SERVIDOR =
-  /(?:queries|content-os|\.)\/(readerDb|painel|pecas|casamentos|leitor)\b/;
+  /(?:queries|content-os|\.)\/(readerDb|painel|pecas|casamentos|leitor)\b|(?:financas|\.)\/(db|queries)\b/;
 const PUBLICA =
-  /NEXT_PUBLIC_SOCIAL_READER|NEXT_PUBLIC_\w*SOCIAL\w*DATABASE|NEXT_PUBLIC_CONTENT_OS/;
+  /NEXT_PUBLIC_SOCIAL_READER|NEXT_PUBLIC_\w*SOCIAL\w*DATABASE|NEXT_PUBLIC_CONTENT_OS|NEXT_PUBLIC_FINANCAS/;
 
 const ehClient = (src: string) =>
   /^(?:\s|\/\/[^\n]*\n|\/\*[\s\S]*?\*\/)*["']use client["']/.test(src);
@@ -104,6 +106,45 @@ describe("violacoes (o detector funciona)", () => {
         {
           caminho: "x.tsx",
           conteudo: `"use client";\nimport { criarLeitor } from "../content-os/leitor";`,
+        },
+      ]),
+    ).toHaveLength(1);
+  });
+
+  it("use client que cita a env de finanças é violação", () => {
+    expect(
+      violacoes([
+        {
+          caminho: "x.tsx",
+          conteudo: `"use client";\nconst u = process.env.FINANCAS_DATABASE_URL;`,
+        },
+      ]),
+    ).toHaveLength(1);
+  });
+
+  it("use client que importa o db ou as queries de finanças é violação", () => {
+    for (const mod of [
+      "@/features/financas/db",
+      "../queries",
+      "@/features/financas/queries",
+    ]) {
+      expect(
+        violacoes([
+          {
+            caminho: "x.tsx",
+            conteudo: `"use client";\nimport * as m from "${mod}";`,
+          },
+        ]),
+      ).toHaveLength(1);
+    }
+  });
+
+  it("env NEXT_PUBLIC_ de finanças é violação em qualquer arquivo", () => {
+    expect(
+      violacoes([
+        {
+          caminho: ".env.example",
+          conteudo: "NEXT_PUBLIC_FINANCAS_DATABASE_URL=",
         },
       ]),
     ).toHaveLength(1);

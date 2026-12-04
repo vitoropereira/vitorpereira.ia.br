@@ -85,7 +85,7 @@ describe("requireAdmin — caso feliz", () => {
     comUsuario("X@y.com");
     await expect(requireAdmin()).resolves.toEqual({
       email: "x@y.com",
-      sections: [],
+      sections: ["financas"],
     });
   });
 
@@ -93,7 +93,7 @@ describe("requireAdmin — caso feliz", () => {
     comUsuario("root@y.com");
     await expect(requireAdmin("redes")).resolves.toEqual({
       email: "root@y.com",
-      sections: ["redes", "fabrica"],
+      sections: ["redes", "fabrica", "financas"],
     });
   });
 });
@@ -120,7 +120,7 @@ describe("requireAdminApi", () => {
     comUsuario("root@y.com");
     await expect(requireAdminApi("redes")).resolves.toEqual({
       email: "root@y.com",
-      sections: ["redes", "fabrica"],
+      sections: ["redes", "fabrica", "financas"],
     });
   });
 });

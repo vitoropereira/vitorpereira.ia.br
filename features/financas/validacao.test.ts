@@ -1,0 +1,93 @@
+import { describe, expect, it } from "vitest";
+import {
+  notaNova,
+  parcelaEdicao,
+  parcelaPagamento,
+  pagarImposto,
+} from "./validacao";
+
+const ok = {
+  numero: "123",
+  data_emissao: "2026-12-04",
+  valor: "1.234,56",
+  aliquota: "0.07",
+  observacao: "",
+};
+
+describe("notaNova", () => {
+  it("aceita vírgula decimal e normaliza observação vazia para null", () => {
+    const r = notaNova.parse(ok);
+    expect(r.valor).toBe(1234.56);
+    expect(r.aliquota).toBe(0.07);
+    expect(r.observacao).toBeNull();
+  });
+
+  it("alíquota ausente cai em 7%", () => {
+    const sem: Partial<typeof ok> = { ...ok };
+    delete sem.aliquota;
+    expect(notaNova.parse(sem).aliquota).toBe(0.07);
+  });
+
+  it.each(["0", "-5", "abc", ""])("rejeita valor %j", (valor) => {
+    expect(notaNova.safeParse({ ...ok, valor }).success).toBe(false);
+  });
+
+  it.each(["2026-02-30", "04/12/2026", "", "2026-13-01"])(
+    "rejeita data %j",
+    (data_emissao) => {
+      expect(notaNova.safeParse({ ...ok, data_emissao }).success).toBe(false);
+    },
+  );
+
+  it("exige o número da NF", () => {
+    expect(notaNova.safeParse({ ...ok, numero: "  " }).success).toBe(false);
+  });
+
+  it.each(["-0.01", "1.01"])("rejeita alíquota %s", (aliquota) => {
+    expect(notaNova.safeParse({ ...ok, aliquota }).success).toBe(false);
+  });
+
+  it("aceita os limites 0 e 1", () => {
+    expect(notaNova.safeParse({ ...ok, aliquota: "0" }).success).toBe(true);
+    expect(notaNova.safeParse({ ...ok, aliquota: "1" }).success).toBe(true);
+  });
+
+  it("descarta campos extras, inclusive ator_email", () => {
+    const r = notaNova.parse({ ...ok, ator_email: "outro@x.com", extra: 1 });
+    expect(r).not.toHaveProperty("ator_email");
+    expect(r).not.toHaveProperty("extra");
+  });
+});
+
+describe("demais formulários", () => {
+  const id = "3f1c2b4e-1111-4222-8333-444455556666";
+
+  it("pagar imposto exige id uuid e data válida", () => {
+    expect(pagarImposto.safeParse({ id, pago_em: "2026-12-04" }).success).toBe(
+      true,
+    );
+    expect(
+      pagarImposto.safeParse({ id: "1", pago_em: "2026-12-04" }).success,
+    ).toBe(false);
+    expect(pagarImposto.safeParse({ id, pago_em: "ontem" }).success).toBe(
+      false,
+    );
+  });
+
+  it("parcela: pagamento e edição validam valor e data", () => {
+    expect(
+      parcelaPagamento.safeParse({ id, paga_em: "2026-12-04" }).success,
+    ).toBe(true);
+    expect(
+      parcelaEdicao.safeParse({ id, valor: "0", vencimento: "2026-12-04" })
+        .success,
+    ).toBe(false);
+    const r = parcelaEdicao.parse({
+      id,
+      valor: "500",
+      vencimento: "2026-12-04",
+      ator_email: "x@y.com",
+    });
+    expect(r).not.toHaveProperty("ator_email");
+  });
+});
