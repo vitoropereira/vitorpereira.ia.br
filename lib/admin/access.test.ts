@@ -72,10 +72,11 @@ describe("allowedSections", () => {
     expect(allowedSections("x@y.com", "x@y.com:*")).toEqual([
       "redes",
       "fabrica",
+      "financas",
     ]);
   });
 
   it("seção fora do catálogo não aparece", () => {
-    expect(allowedSections("x@y.com", "x@y.com:financas")).toEqual([]);
+    expect(allowedSections("x@y.com", "x@y.com:inexistente")).toEqual([]);
   });
 });
