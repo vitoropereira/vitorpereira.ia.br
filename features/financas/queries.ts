@@ -104,7 +104,7 @@ export async function atualizarNota(
   const { rows } = await q<Cru>(
     `update public.vitor_fin_notas
         set numero = $2, data_emissao = $3, valor = $4, aliquota = $5, observacao = $6
-      where id = $1 returning ${NOTA_COLS}`,
+      where id = $1 and cancelada_em is null returning ${NOTA_COLS}`,
     [id, n.numero, n.data_emissao, n.valor, n.aliquota, n.observacao],
   );
   return rows[0] ? paraNota(rows[0]) : null;
@@ -117,7 +117,7 @@ export async function marcarImpostoPago(
 ): Promise<Nota | null> {
   const { rows } = await q<Cru>(
     `update public.vitor_fin_notas set imposto_pago_em = $2
-      where id = $1 returning ${NOTA_COLS}`,
+      where id = $1 and cancelada_em is null and imposto_pago_em is null returning ${NOTA_COLS}`,
     [id, pagoEm],
   );
   return rows[0] ? paraNota(rows[0]) : null;
@@ -142,7 +142,7 @@ export async function marcarParcelaPaga(
 ): Promise<Parcela | null> {
   const { rows } = await q<Cru>(
     `update public.vitor_fin_parcelas set paga_em = $2
-      where id = $1 returning ${PARCELA_COLS}`,
+      where id = $1 and paga_em is null returning ${PARCELA_COLS}`,
     [id, pagaEm],
   );
   return rows[0] ? paraParcela(rows[0]) : null;

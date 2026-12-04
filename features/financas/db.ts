@@ -31,14 +31,19 @@ export function criarFinancasDb(env: Record<string, string | undefined>): Db {
   // verificado; sem ele, a conexão é cifrada mas não verificada.
   const ca = env.FINANCAS_DATABASE_CA;
   let pool: pg.Pool | null = null;
-  const obterPool = () =>
-    (pool ??= new pg.Pool({
+  const obterPool = () => {
+    if (pool) return pool;
+    pool = new pg.Pool({
       connectionString: url,
       ssl: ca
         ? { ca, rejectUnauthorized: true }
         : { rejectUnauthorized: false },
       max: 2,
-    }));
+    });
+    // Erro em conexão ociosa (restart do Supabase) sem listener derruba o processo.
+    pool.on("error", () => {});
+    return pool;
+  };
 
   return {
     async query<T>(text: string, params?: unknown[]) {
@@ -47,6 +52,7 @@ export function criarFinancasDb(env: Record<string, string | undefined>): Db {
     },
     async transaction<T>(fn: (q: Query) => Promise<T>) {
       const client = await obterPool().connect();
+      let quebrada = false;
       try {
         await client.query("begin");
         const resultado = await fn(
@@ -58,10 +64,13 @@ export function criarFinancasDb(env: Record<string, string | undefined>): Db {
         await client.query("commit");
         return resultado;
       } catch (e) {
-        await client.query("rollback").catch(() => {});
+        // Rollback que falha deixa a conexão suspeita: descarta em vez de devolver ao pool.
+        await client.query("rollback").catch(() => {
+          quebrada = true;
+        });
         throw e;
       } finally {
-        client.release();
+        client.release(quebrada);
       }
     },
   };

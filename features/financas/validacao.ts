@@ -36,11 +36,15 @@ export const notaNova = z.object({
   numero: z.string().trim().min(1, "Informe o número da NF").max(40),
   data_emissao: data,
   valor: dinheiro,
-  aliquota: z.coerce
-    .number("Alíquota inválida")
-    .min(0, "Alíquota entre 0 e 1")
-    .max(1, "Alíquota entre 0 e 1")
-    .default(0.07),
+  // Campo em branco vale "não informado" (7%), não zero.
+  aliquota: z.preprocess(
+    (v) => (typeof v === "string" && v.trim() === "" ? undefined : v),
+    z.coerce
+      .number("Alíquota inválida")
+      .min(0, "Alíquota entre 0 e 1")
+      .max(1, "Alíquota entre 0 e 1")
+      .default(0.07),
+  ),
   observacao: textoOpcional,
 });
 
