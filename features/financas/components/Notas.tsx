@@ -155,9 +155,9 @@ export function Notas({ notas, agora }: { notas: Nota[]; agora: Date }) {
                   </td>
                   <td className={`p-2 font-medium ${COR[st]}`}>
                     {st}
-                    {n.imposto_pago_em && (
+                    {n.imposto_pago !== null && n.imposto_pago_em && (
                       <span className="text-muted-foreground block text-xs font-normal">
-                        em {dataBR(n.imposto_pago_em)}
+                        {brl(n.imposto_pago)} em {dataBR(n.imposto_pago_em)}
                       </span>
                     )}
                   </td>
@@ -170,6 +170,17 @@ export function Notas({ notas, agora }: { notas: Nota[]; agora: Date }) {
                             rotulo="Pagar imposto"
                           >
                             <input type="hidden" name="id" value={n.id} />
+                            <input
+                              name="valor_pago"
+                              required
+                              inputMode="decimal"
+                              defaultValue={String(imposto(n)).replace(
+                                ".",
+                                ",",
+                              )}
+                              aria-label="Valor pago (R$)"
+                              className={`${campo} w-24`}
+                            />
                             <input
                               type="date"
                               name="pago_em"

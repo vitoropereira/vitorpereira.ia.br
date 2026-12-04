@@ -10,6 +10,7 @@ export type Nota = {
   data_emissao: string;
   valor: number;
   aliquota: number;
+  imposto_pago: number | null;
   imposto_pago_em: string | null;
   cancelada_em: string | null;
   observacao: string | null;
@@ -20,6 +21,7 @@ export type Parcela = {
   numero: number;
   valor: number;
   vencimento: string;
+  valor_pago: number | null;
   paga_em: string | null;
   observacao: string | null;
 };
@@ -51,13 +53,13 @@ export const imposto = (n: Pick<Nota, "valor" | "aliquota">) =>
 // conta no fuso de Brasília, senão a virada do mês às 21h já mudaria a nota.
 export function statusNota(nota: Nota, hoje: Date): StatusNota {
   if (nota.cancelada_em) return "CANCELADA";
-  if (nota.imposto_pago_em) return "PAGO";
+  if (nota.imposto_pago !== null) return "PAGO";
   if (mesDe(nota.data_emissao) > mesDe(diaSP(hoje))) return "FUTURO";
   return "PENDENTE";
 }
 
 export function statusParcela(parcela: Parcela, hoje: Date): StatusParcela {
-  if (parcela.paga_em) return "PAGA";
+  if (parcela.valor_pago !== null) return "PAGA";
   return parcela.vencimento < diaSP(hoje) ? "ATRASADA" : "A VENCER";
 }
 
@@ -66,7 +68,7 @@ export type TotaisNotas = {
   pago: number;
   futuro: number;
   totalNotas: number;
-  // Imposto ainda por pagar (pendente + futuro).
+  // Imposto devido (não cancelado) menos o imposto efetivamente pago.
   saldo: number;
 };
 
@@ -76,11 +78,13 @@ export function totaisNotas(notas: Nota[], hoje: Date): TotaisNotas {
   let pago = 0;
   let futuro = 0;
   let totalNotas = 0;
+  let devido = 0;
   for (const n of notas) {
     const st = statusNota(n, hoje);
     if (st === "CANCELADA") continue;
     totalNotas += n.valor;
-    if (st === "PAGO") pago += imposto(n);
+    devido += imposto(n);
+    if (st === "PAGO") pago += n.imposto_pago ?? 0;
     else if (st === "FUTURO") futuro += imposto(n);
     else pendente += imposto(n);
   }
@@ -89,7 +93,7 @@ export function totaisNotas(notas: Nota[], hoje: Date): TotaisNotas {
     pago: arredondar(pago),
     futuro: arredondar(futuro),
     totalNotas: arredondar(totalNotas),
-    saldo: arredondar(pendente + futuro),
+    saldo: arredondar(devido - pago),
   };
 }
 
@@ -111,7 +115,7 @@ export function resumoParcelas(
   const abertas: Parcela[] = [];
   for (const p of parcelas) {
     if (statusParcela(p, hoje) === "PAGA") {
-      pago += p.valor;
+      pago += p.valor_pago ?? 0;
       pagas += 1;
     } else {
       abertas.push(p);

@@ -37,6 +37,7 @@ const notaRow = {
   data_emissao: "2026-12-01",
   valor: "1000.00",
   aliquota: "0.0700",
+  imposto_pago: null,
   imposto_pago_em: null,
   cancelada_em: null,
   observacao: null,
@@ -46,6 +47,7 @@ const parcelaRow = {
   numero: 1,
   valor: "500.00",
   vencimento: "2026-12-10",
+  valor_pago: null,
   paga_em: null,
   observacao: null,
 };
@@ -79,13 +81,13 @@ const validos: [string, (fd: FormData) => Promise<unknown>, FormData][] = [
   [
     "pagarImpostoNota",
     (fd) => pagarImpostoNota(null, fd),
-    form({ id: ID, pago_em: "2026-12-04" }),
+    form({ id: ID, pago_em: "2026-12-04", valor_pago: "70" }),
   ],
   ["cancelarNota", (fd) => cancelarNota(null, fd), form({ id: ID })],
   [
     "pagarParcela",
     (fd) => pagarParcela(null, fd),
-    form({ id: ID, paga_em: "2026-12-04" }),
+    form({ id: ID, paga_em: "2026-12-04", valor_pago: "500" }),
   ],
   [
     "editarParcela",
@@ -192,12 +194,12 @@ describe("edição e pagamento gravam antes e depois", () => {
       ],
       [
         /update public\.vitor_fin_notas set imposto_pago_em/,
-        [{ ...notaRow, imposto_pago_em: "2026-12-04" }],
+        [{ ...notaRow, imposto_pago: "70.00", imposto_pago_em: "2026-12-04" }],
       ],
     ]);
     const r = await pagarImpostoNota(
       null,
-      form({ id: ID, pago_em: "2026-12-04" }),
+      form({ id: ID, pago_em: "2026-12-04", valor_pago: "70" }),
     );
     expect(r).toEqual({ ok: true });
     const evento = db.chamadas.find((c) =>
@@ -205,6 +207,7 @@ describe("edição e pagamento gravam antes e depois", () => {
     )!;
     expect(evento.params[2]).toBe("pagar_imposto");
     expect(JSON.parse(String(evento.params[4])).imposto_pago_em).toBeNull();
+    expect(JSON.parse(String(evento.params[5])).imposto_pago).toBe(70);
     expect(JSON.parse(String(evento.params[5])).imposto_pago_em).toBe(
       "2026-12-04",
     );
@@ -236,7 +239,10 @@ describe("edição e pagamento gravam antes e depois", () => {
       [/update public\.vitor_fin_parcelas/, [parcelaRow]],
     ]);
     expect(
-      await pagarParcela(null, form({ id: ID, paga_em: "2026-12-04" })),
+      await pagarParcela(
+        null,
+        form({ id: ID, paga_em: "2026-12-04", valor_pago: "500" }),
+      ),
     ).toEqual({ ok: true });
     expect(
       await editarParcela(

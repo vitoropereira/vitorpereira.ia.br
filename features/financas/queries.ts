@@ -6,26 +6,30 @@ import type { Query } from "./db";
 // vem como string e vira number aqui.
 
 const NOTA_COLS = `id, numero, to_char(data_emissao, 'YYYY-MM-DD') as data_emissao,
-  valor, aliquota, to_char(imposto_pago_em, 'YYYY-MM-DD') as imposto_pago_em,
+  valor, aliquota, imposto_pago, to_char(imposto_pago_em, 'YYYY-MM-DD') as imposto_pago_em,
   cancelada_em::text as cancelada_em, observacao`;
 
 const PARCELA_COLS = `id, numero, valor, to_char(vencimento, 'YYYY-MM-DD') as vencimento,
-  to_char(paga_em, 'YYYY-MM-DD') as paga_em, observacao`;
+  valor_pago, to_char(paga_em, 'YYYY-MM-DD') as paga_em, observacao`;
 
 type Cru = Record<string, unknown>;
 
 const num = (v: unknown) => Number(v);
+const numOuNulo = (v: unknown) =>
+  v === null || v === undefined ? null : Number(v);
 
 const paraNota = (r: Cru): Nota => ({
   ...(r as unknown as Nota),
   valor: num(r.valor),
   aliquota: num(r.aliquota),
+  imposto_pago: numOuNulo(r.imposto_pago),
 });
 
 const paraParcela = (r: Cru): Parcela => ({
   ...(r as unknown as Parcela),
   numero: num(r.numero),
   valor: num(r.valor),
+  valor_pago: numOuNulo(r.valor_pago),
 });
 
 export async function listarNotas(q: Query): Promise<Nota[]> {
@@ -114,11 +118,12 @@ export async function marcarImpostoPago(
   q: Query,
   id: string,
   pagoEm: string,
+  valorPago: number,
 ): Promise<Nota | null> {
   const { rows } = await q<Cru>(
-    `update public.vitor_fin_notas set imposto_pago_em = $2
-      where id = $1 and cancelada_em is null and imposto_pago_em is null returning ${NOTA_COLS}`,
-    [id, pagoEm],
+    `update public.vitor_fin_notas set imposto_pago_em = $2, imposto_pago = $3
+      where id = $1 and cancelada_em is null and imposto_pago is null returning ${NOTA_COLS}`,
+    [id, pagoEm, valorPago],
   );
   return rows[0] ? paraNota(rows[0]) : null;
 }
@@ -139,11 +144,14 @@ export async function marcarParcelaPaga(
   q: Query,
   id: string,
   pagaEm: string,
+  valorPago: number,
+  observacao: string | null,
 ): Promise<Parcela | null> {
   const { rows } = await q<Cru>(
-    `update public.vitor_fin_parcelas set paga_em = $2
-      where id = $1 and paga_em is null returning ${PARCELA_COLS}`,
-    [id, pagaEm],
+    `update public.vitor_fin_parcelas
+        set paga_em = $2, valor_pago = $3, observacao = coalesce($4, observacao)
+      where id = $1 and valor_pago is null returning ${PARCELA_COLS}`,
+    [id, pagaEm, valorPago, observacao],
   );
   return rows[0] ? paraParcela(rows[0]) : null;
 }
@@ -151,13 +159,16 @@ export async function marcarParcelaPaga(
 export async function atualizarParcela(
   q: Query,
   id: string,
-  p: Pick<Parcela, "valor" | "vencimento" | "observacao">,
+  p: Pick<
+    Parcela,
+    "valor" | "vencimento" | "observacao" | "valor_pago" | "paga_em"
+  >,
 ): Promise<Parcela | null> {
   const { rows } = await q<Cru>(
     `update public.vitor_fin_parcelas
-        set valor = $2, vencimento = $3, observacao = $4
+        set valor = $2, vencimento = $3, observacao = $4, valor_pago = $5, paga_em = $6
       where id = $1 returning ${PARCELA_COLS}`,
-    [id, p.valor, p.vencimento, p.observacao],
+    [id, p.valor, p.vencimento, p.observacao, p.valor_pago, p.paga_em],
   );
   return rows[0] ? paraParcela(rows[0]) : null;
 }

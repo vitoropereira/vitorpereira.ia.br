@@ -14,6 +14,7 @@ const nota = (o: Partial<Nota> = {}): Nota => ({
   data_emissao: "2026-12-10",
   valor: 1000,
   aliquota: 0.07,
+  imposto_pago: null,
   imposto_pago_em: null,
   cancelada_em: null,
   observacao: null,
@@ -25,6 +26,7 @@ const parcela = (o: Partial<Parcela> = {}): Parcela => ({
   numero: 1,
   valor: 500,
   vencimento: "2026-12-10",
+  valor_pago: null,
   paga_em: null,
   observacao: null,
   ...o,
@@ -36,7 +38,11 @@ describe("statusNota", () => {
   it("imposto pago é PAGO, mesmo de mês futuro", () => {
     expect(
       statusNota(
-        nota({ imposto_pago_em: "2026-12-01", data_emissao: "2027-02-01" }),
+        nota({
+          imposto_pago: 70,
+          imposto_pago_em: "2026-12-01",
+          data_emissao: "2027-02-01",
+        }),
         hoje,
       ),
     ).toBe("PAGO");
@@ -78,6 +84,7 @@ describe("statusNota", () => {
       statusNota(
         nota({
           cancelada_em: "2026-12-02T10:00:00Z",
+          imposto_pago: 70,
           imposto_pago_em: "2026-12-03",
         }),
         hoje,
@@ -90,7 +97,11 @@ describe("statusParcela", () => {
   it("paga é PAGA", () => {
     expect(
       statusParcela(
-        parcela({ paga_em: "2026-12-01", vencimento: "2026-01-01" }),
+        parcela({
+          valor_pago: 500,
+          paga_em: "2026-12-01",
+          vencimento: "2026-01-01",
+        }),
         hoje,
       ),
     ).toBe("PAGA");
@@ -130,7 +141,12 @@ describe("totaisNotas", () => {
     const t = totaisNotas(
       [
         nota({ id: "a", valor: 1000 }),
-        nota({ id: "b", valor: 2000, imposto_pago_em: "2026-12-01" }),
+        nota({
+          id: "b",
+          valor: 2000,
+          imposto_pago: 140,
+          imposto_pago_em: "2026-12-01",
+        }),
         nota({ id: "c", valor: 3000, data_emissao: "2027-02-01" }),
       ],
       hoje,
@@ -142,6 +158,32 @@ describe("totaisNotas", () => {
       totalNotas: 6000,
       saldo: 280,
     });
+  });
+
+  it("imposto pago real (93,65) vale no card pago e abate o saldo", () => {
+    const t = totaisNotas(
+      [
+        nota({
+          valor: 1337.85,
+          imposto_pago: 93.65,
+          imposto_pago_em: "2026-12-01",
+        }),
+      ],
+      hoje,
+    );
+    expect(t.pago).toBe(93.65);
+    expect(t.pendente).toBe(0);
+    // devido 93,65 (1337,85 x 7%) menos o pago.
+    expect(t.saldo).toBe(0);
+  });
+
+  it("pago diferente do calculado deixa o resto no saldo", () => {
+    const t = totaisNotas(
+      [nota({ valor: 1000, imposto_pago: 50, imposto_pago_em: "2026-12-01" })],
+      hoje,
+    );
+    expect(t.pago).toBe(50);
+    expect(t.saldo).toBe(20);
   });
 
   it("usa a alíquota da nota, não 7% fixo", () => {
@@ -184,6 +226,7 @@ describe("resumoParcelas", () => {
       parcela({
         id: "1",
         numero: 1,
+        valor_pago: 500,
         paga_em: "2026-11-10",
         vencimento: "2026-11-10",
         valor: 500,
@@ -201,8 +244,34 @@ describe("resumoParcelas", () => {
     expect(r.proxima?.id).toBe("2");
   });
 
+  it("total pago soma o valor_pago, não o previsto", () => {
+    const r = resumoParcelas(
+      [
+        parcela({
+          id: "1",
+          valor: 500,
+          valor_pago: 175,
+          paga_em: "2026-11-01",
+        }),
+        parcela({
+          id: "2",
+          numero: 2,
+          valor: 500,
+          valor_pago: 1235.14,
+          paga_em: "2026-12-01",
+        }),
+      ],
+      hoje,
+    );
+    expect(r.pago).toBe(1410.14);
+    expect(r.pagas).toBe(2);
+  });
+
   it("todas pagas: sem próxima", () => {
-    const r = resumoParcelas([parcela({ paga_em: "2026-12-01" })], hoje);
+    const r = resumoParcelas(
+      [parcela({ valor_pago: 500, paga_em: "2026-12-01" })],
+      hoje,
+    );
     expect(r.proxima).toBeNull();
     expect(r.pagas).toBe(1);
   });

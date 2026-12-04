@@ -22,6 +22,16 @@ describe("notaNova", () => {
     expect(r.observacao).toBeNull();
   });
 
+  it.each([
+    ["1.234,56", 1234.56],
+    ["1234.56", 1234.56],
+    ["1.234", 1234],
+    ["1.234.567", 1234567],
+    ["12.5", 12.5],
+  ])("lê dinheiro %j como %d", (valor, esperado) => {
+    expect(notaNova.parse({ ...ok, valor }).valor).toBe(esperado);
+  });
+
   it("alíquota ausente cai em 7%", () => {
     const sem: Partial<typeof ok> = { ...ok };
     delete sem.aliquota;
@@ -67,21 +77,39 @@ describe("demais formulários", () => {
   const id = "3f1c2b4e-1111-4222-8333-444455556666";
 
   it("pagar imposto exige id uuid e data válida", () => {
-    expect(pagarImposto.safeParse({ id, pago_em: "2026-12-04" }).success).toBe(
-      true,
-    );
     expect(
-      pagarImposto.safeParse({ id: "1", pago_em: "2026-12-04" }).success,
+      pagarImposto.safeParse({ id, pago_em: "2026-12-04", valor_pago: "93,65" })
+        .success,
+    ).toBe(true);
+    expect(
+      pagarImposto.safeParse({
+        id: "1",
+        pago_em: "2026-12-04",
+        valor_pago: "1",
+      }).success,
     ).toBe(false);
-    expect(pagarImposto.safeParse({ id, pago_em: "ontem" }).success).toBe(
-      false,
-    );
+    expect(
+      pagarImposto.safeParse({ id, pago_em: "ontem", valor_pago: "1" }).success,
+    ).toBe(false);
   });
 
   it("parcela: pagamento e edição validam valor e data", () => {
     expect(
-      parcelaPagamento.safeParse({ id, paga_em: "2026-12-04" }).success,
+      parcelaPagamento.safeParse({
+        id,
+        paga_em: "2026-12-04",
+        valor_pago: "1.235,14",
+        observacao: "",
+      }).success,
     ).toBe(true);
+    // Pagamento sem valor ou com valor zero não passa.
+    expect(
+      parcelaPagamento.safeParse({ id, paga_em: "2026-12-04" }).success,
+    ).toBe(false);
+    expect(
+      parcelaPagamento.safeParse({ id, paga_em: "2026-12-04", valor_pago: "0" })
+        .success,
+    ).toBe(false);
     expect(
       parcelaEdicao.safeParse({ id, valor: "0", vencimento: "2026-12-04" })
         .success,

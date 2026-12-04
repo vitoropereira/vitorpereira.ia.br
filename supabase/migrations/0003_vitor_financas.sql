@@ -21,12 +21,16 @@ create table if not exists public.vitor_fin_notas (
   data_emissao date not null,
   valor numeric(14, 2) not null check (valor > 0),
   aliquota numeric(5, 4) not null default 0.07 check (aliquota >= 0 and aliquota <= 1),
+  -- Valor efetivamente pago do imposto (pode diferir do calculado). Status PAGO
+  -- = imposto_pago não nulo; imposto_pago_em é a data, e os dois andam juntos.
+  imposto_pago numeric(14, 2) check (imposto_pago > 0),
   imposto_pago_em date,
   cancelada_em timestamptz,
   observacao text,
   created_at timestamptz not null default now(),
   updated_at timestamptz not null default now(),
-  unique (numero, data_emissao)
+  unique (numero, data_emissao),
+  check ((imposto_pago is null) = (imposto_pago_em is null))
 );
 create index if not exists vitor_fin_notas_emissao_idx
   on public.vitor_fin_notas (data_emissao desc);
@@ -35,11 +39,15 @@ create table if not exists public.vitor_fin_parcelas (
   id uuid primary key default gen_random_uuid(),
   numero int not null unique check (numero > 0),
   valor numeric(14, 2) not null check (valor > 0),
+  -- `valor` é o previsto. O pago real varia (parcial, quitada com imposto de NF,
+  -- adiantamento): status PAGA = valor_pago não nulo, e o total pago soma ele.
   vencimento date not null,
+  valor_pago numeric(14, 2) check (valor_pago > 0),
   paga_em date,
   observacao text,
   created_at timestamptz not null default now(),
-  updated_at timestamptz not null default now()
+  updated_at timestamptz not null default now(),
+  check ((valor_pago is null) = (paga_em is null))
 );
 create index if not exists vitor_fin_parcelas_vencimento_idx
   on public.vitor_fin_parcelas (vencimento);

@@ -75,9 +75,9 @@ export function Parcelas({
                   <td className="p-2">{dataBR(p.vencimento)}</td>
                   <td className={`p-2 font-medium ${COR[st]}`}>
                     {st}
-                    {p.paga_em && (
+                    {p.valor_pago !== null && p.paga_em && (
                       <span className="text-muted-foreground block text-xs font-normal">
-                        em {dataBR(p.paga_em)}
+                        {brl(p.valor_pago)} em {dataBR(p.paga_em)}
                       </span>
                     )}
                   </td>
@@ -87,12 +87,26 @@ export function Parcelas({
                         <FormAcao action={pagarParcela} rotulo="Marcar paga">
                           <input type="hidden" name="id" value={p.id} />
                           <input
+                            name="valor_pago"
+                            required
+                            inputMode="decimal"
+                            defaultValue={String(p.valor).replace(".", ",")}
+                            aria-label="Valor pago (R$)"
+                            className={`${campo} w-24`}
+                          />
+                          <input
                             type="date"
                             name="paga_em"
                             required
                             defaultValue={hoje}
                             aria-label="Data do pagamento"
                             className={campo}
+                          />
+                          <input
+                            name="observacao"
+                            placeholder="Observação"
+                            aria-label="Observação"
+                            className={`${campo} w-32`}
                           />
                         </FormAcao>
                       )}
@@ -126,6 +140,30 @@ export function Parcelas({
                               className={campo}
                             />
                           </label>
+                          {p.valor_pago !== null && (
+                            <>
+                              <label className="flex flex-col gap-1 text-xs">
+                                Valor pago (R$)
+                                <input
+                                  name="valor_pago"
+                                  required
+                                  inputMode="decimal"
+                                  defaultValue={p.valor_pago}
+                                  className={`${campo} w-28`}
+                                />
+                              </label>
+                              <label className="flex flex-col gap-1 text-xs">
+                                Paga em
+                                <input
+                                  type="date"
+                                  name="paga_em"
+                                  required
+                                  defaultValue={p.paga_em ?? undefined}
+                                  className={campo}
+                                />
+                              </label>
+                            </>
+                          )}
                           <label className="flex flex-col gap-1 text-xs">
                             Observação
                             <input

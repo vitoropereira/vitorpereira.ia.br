@@ -19,7 +19,8 @@ begin
   insert into public.vitor_fin_notas (numero, data_emissao, valor)
     values ('teste-resist', date '2026-01-01', 100)
     returning id into v_nota;
-  update public.vitor_fin_notas set imposto_pago_em = date '2026-01-10' where id = v_nota;
+  update public.vitor_fin_notas
+    set imposto_pago = 7, imposto_pago_em = date '2026-01-10' where id = v_nota;
   insert into public.vitor_fin_eventos (entidade, entidade_id, acao, ator_email)
     values ('nota', v_nota, 'criar', 'teste@example.com');
   raise notice 'ok: financas_app grava nota, atualiza e registra evento';

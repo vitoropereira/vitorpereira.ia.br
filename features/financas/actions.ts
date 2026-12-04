@@ -115,7 +115,7 @@ export async function pagarImpostoNota(
   return executar(fd, v.pagarImposto, async (q, d) => {
     const antes = await buscarNota(q, d.id);
     if (!antes) return null;
-    const depois = await marcarImpostoPago(q, d.id, d.pago_em);
+    const depois = await marcarImpostoPago(q, d.id, d.pago_em, d.valor_pago);
     if (!depois) return null;
     return {
       entidade: "nota",
@@ -154,7 +154,13 @@ export async function pagarParcela(
   return executar(fd, v.parcelaPagamento, async (q, d) => {
     const antes = await buscarParcela(q, d.id);
     if (!antes) return null;
-    const depois = await marcarParcelaPaga(q, d.id, d.paga_em);
+    const depois = await marcarParcelaPaga(
+      q,
+      d.id,
+      d.paga_em,
+      d.valor_pago,
+      d.observacao,
+    );
     if (!depois) return null;
     return {
       entidade: "parcela",
@@ -173,7 +179,18 @@ export async function editarParcela(
   return executar(fd, v.parcelaEdicao, async (q, { id, ...d }) => {
     const antes = await buscarParcela(q, id);
     if (!antes) return null;
-    const depois = await atualizarParcela(q, id, d);
+    // Parcela em aberto não ganha pagamento por aqui (há a ação própria);
+    // a paga só corrige valor e data, sempre os dois juntos.
+    const paga = antes.valor_pago !== null;
+    const valor_pago = paga ? (d.valor_pago ?? antes.valor_pago) : null;
+    const paga_em = paga ? (d.paga_em ?? antes.paga_em) : null;
+    const depois = await atualizarParcela(q, id, {
+      valor: d.valor,
+      vencimento: d.vencimento,
+      observacao: d.observacao,
+      valor_pago,
+      paga_em,
+    });
     if (!depois) return null;
     return {
       entidade: "parcela",
