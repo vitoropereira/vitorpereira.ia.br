@@ -200,4 +200,24 @@ describe("trilha editorial de agentes", () => {
     expect(article).toContain("scheduledFor");
     expect(article).toContain("effectKey");
   });
+
+  it("separa deduplicação de webhook da ordem do estado projetado", () => {
+    const article = postBody(
+      "12/07",
+      "idempotencia-nao-corrige-webhook-fora-de-ordem",
+    );
+
+    expect(article).toContain("date: 2026-12-07T11:00:00-03:00");
+    expect(article).toContain("draft: false");
+    expect(article).toContain('<DiagnosticCTA locale="pt">');
+    expect(article.match(/<DiagnosticCTA/g)).toHaveLength(1);
+    expect(article).toContain(
+      "https://docs.stripe.com/webhooks#handle-duplicate-events",
+    );
+    expect(article).toContain(
+      "https://docs.stripe.com/webhooks/process-undelivered-events",
+    );
+    expect(article).toContain("](/2026/09/21/idempotencia-efeito-externo)");
+    expect(article).toContain("assertValidTransition");
+  });
 });
