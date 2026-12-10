@@ -218,6 +218,7 @@ describe("trilha editorial de agentes", () => {
       "https://docs.stripe.com/webhooks/process-undelivered-events",
     );
     expect(article).toContain("](/2026/09/21/idempotencia-efeito-externo)");
+    expect(article).toContain("webhookOutbox.dispatchPending");
     expect(article).toContain("assertValidTransition");
   });
 });

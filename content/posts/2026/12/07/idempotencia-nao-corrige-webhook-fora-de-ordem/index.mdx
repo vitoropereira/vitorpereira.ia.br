@@ -69,9 +69,10 @@ Um desenho mínimo tem duas etapas.
 
 ### 1. Registrar a entrega
 
-Depois de validar a assinatura, grave um recibo antes de enfileirar o trabalho. A
-verificação da assinatura precisa usar o corpo bruto que o provedor assinou; a Stripe
-alerta que parsing ou mutação do body antes dessa verificação pode invalidá-la.
+Depois de validar a assinatura, grave um recibo **e a intenção de despacho** na
+mesma transação antes de confirmar a entrega. A verificação da assinatura precisa usar
+o corpo bruto que o provedor assinou; a Stripe alerta que parsing ou mutação do body
+antes dessa verificação pode invalidá-la.
 
 ```text
 provider=stripe
@@ -80,6 +81,7 @@ event_type=invoice.paid
 object_id=in_...
 received_at=...
 status=received
+outbox_status=pending
 ```
 
 `event_id` protege a repetição do mesmo `Event`. Para o caso documentado pela Stripe
@@ -92,6 +94,11 @@ Essa segunda chave não deve virar regra genérica copiada sem pensar. Há integ
 que dois eventos do mesmo tipo sobre o mesmo objeto são mudanças legítimas. O ponto é
 declarar qual identidade representa **uma entrega** e qual representa **um efeito**.
 
+O detalhe do outbox evita uma lacuna perigosa: persistir o recibo e cair antes de
+colocá-lo na fila. Nesse caso, um retry não pode responder `200` só porque o recibo já
+existe. Ele precisa tentar despachar o item pendente de novo; um dispatcher também
+revarre pendências que sobreviveram a uma queda.
+
 ### 2. Aplicar a mudança em worker
 
 O worker lê o recibo, carrega o estado local e decide se a transição é permitida. Quando
@@ -100,18 +107,22 @@ de produzir o efeito interno.
 
 ```ts title="receber não é projetar estado"
 async function receiveWebhook(event: VerifiedEvent) {
-  const receipt = await receipts.insertIfAbsent({
-    provider: "stripe",
-    eventId: event.id,
-    eventType: event.type,
-    objectId: event.data.object.id,
-    payloadHash: sha256(event.rawBody),
-    status: "received",
+  const receipt = await db.transaction(async (tx) => {
+    const receipt = await tx.receipts.insertIfAbsent({
+      provider: "stripe",
+      eventId: event.id,
+      eventType: event.type,
+      objectId: event.data.object.id,
+      payloadHash: sha256(event.rawBody),
+      status: "received",
+    });
+
+    await tx.webhookOutbox.insertIfAbsent({ receiptId: receipt.id });
+    return receipt;
   });
 
-  if (receipt.alreadyExists) return { status: 200 };
-
-  await queue.enqueue({ receiptId: receipt.id });
+  // Em retry, o recibo pode existir, mas o despacho ainda estar pendente.
+  await webhookOutbox.dispatchPending(receipt.id);
   return { status: 200 };
 }
 
