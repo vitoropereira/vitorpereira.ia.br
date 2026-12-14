@@ -13,7 +13,9 @@ export async function updateSession(
   // rewriteTo: o subdomínio do admin serve /admin/* em caminho limpo.
   const seguir = () =>
     rewriteTo
-      ? NextResponse.rewrite(rewriteTo, { request: { headers: requestHeaders } })
+      ? NextResponse.rewrite(rewriteTo, {
+          request: { headers: requestHeaders },
+        })
       : NextResponse.next({ request: { headers: requestHeaders } });
   let response = seguir();
 
