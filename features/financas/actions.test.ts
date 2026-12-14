@@ -16,11 +16,12 @@ vi.mock("./db", () => ({ getFinancasDb: () => estado.db }));
 
 import {
   cancelarNota,
+  cancelarPagamento,
   criarNota,
   editarNota,
   editarParcela,
+  lancarPagamento,
   pagarImpostoNota,
-  pagarParcela,
 } from "./actions";
 
 const ID = "3f1c2b4e-1111-4222-8333-444455556666";
@@ -47,9 +48,17 @@ const parcelaRow = {
   numero: 1,
   valor: "500.00",
   vencimento: "2026-12-10",
-  valor_pago: null,
-  paga_em: null,
   observacao: null,
+};
+const pagamentoRow = {
+  id: ID,
+  pago_em: "2026-12-04",
+  valor: "870.57",
+  origem: "imposto_nf",
+  nota_id: ID,
+  nota_numero: "1",
+  observacao: null,
+  cancelado_em: null,
 };
 
 let db: FakeDb;
@@ -85,10 +94,11 @@ const validos: [string, (fd: FormData) => Promise<unknown>, FormData][] = [
   ],
   ["cancelarNota", (fd) => cancelarNota(null, fd), form({ id: ID })],
   [
-    "pagarParcela",
-    (fd) => pagarParcela(null, fd),
-    form({ id: ID, paga_em: "2026-12-04", valor_pago: "500" }),
+    "lancarPagamento",
+    (fd) => lancarPagamento(null, fd),
+    form({ pago_em: "2026-12-04", valor: "1000", origem: "dinheiro" }),
   ],
+  ["cancelarPagamento", (fd) => cancelarPagamento(null, fd), form({ id: ID })],
   [
     "editarParcela",
     (fd) => editarParcela(null, fd),
@@ -232,18 +242,12 @@ describe("edição e pagamento gravam antes e depois", () => {
     );
   });
 
-  it("pagarParcela e editarParcela registram evento de parcela", async () => {
+  it("editarParcela registra evento de parcela", async () => {
     comSessao("socio@y.com");
     usar([
       [/select .* from public\.vitor_fin_parcelas where id/s, [parcelaRow]],
       [/update public\.vitor_fin_parcelas/, [parcelaRow]],
     ]);
-    expect(
-      await pagarParcela(
-        null,
-        form({ id: ID, paga_em: "2026-12-04", valor_pago: "500" }),
-      ),
-    ).toEqual({ ok: true });
     expect(
       await editarParcela(
         null,
@@ -254,8 +258,74 @@ describe("edição e pagamento gravam antes e depois", () => {
       c.text.includes("insert into public.vitor_fin_eventos"),
     );
     expect(eventos.map((e) => [e.params[0], e.params[2]])).toEqual([
-      ["parcela", "pagar_parcela"],
       ["parcela", "editar"],
     ]);
+  });
+
+  it("lancarPagamento de imposto grava com a NF e registra evento", async () => {
+    comSessao("socio@y.com");
+    usar([
+      [/select .* from public\.vitor_fin_notas where id/s, [notaRow]],
+      [/insert into public\.vitor_fin_pagamentos/, [pagamentoRow]],
+    ]);
+    const r = await lancarPagamento(
+      null,
+      form({
+        pago_em: "2026-12-04",
+        valor: "870,57",
+        origem: "imposto_nf",
+        nota_id: ID,
+      }),
+    );
+    expect(r).toEqual({ ok: true });
+    const ins = db.chamadas.find((c) =>
+      c.text.includes("insert into public.vitor_fin_pagamentos"),
+    );
+    expect(ins?.params).toEqual(["2026-12-04", 870.57, "imposto_nf", ID, null]);
+    const ev = db.chamadas.find((c) =>
+      c.text.includes("insert into public.vitor_fin_eventos"),
+    );
+    expect([ev?.params[0], ev?.params[2], ev?.params[3]]).toEqual([
+      "pagamento",
+      "lancar_pagamento",
+      "socio@y.com",
+    ]);
+  });
+
+  it("imposto de NF cancelada não abate: 404 e nada gravado", async () => {
+    comSessao("socio@y.com");
+    usar([
+      [
+        /select .* from public\.vitor_fin_notas where id/s,
+        [{ ...notaRow, cancelada_em: "2026-12-01 10:00" }],
+      ],
+    ]);
+    const r = await lancarPagamento(
+      null,
+      form({
+        pago_em: "2026-12-04",
+        valor: "100",
+        origem: "imposto_nf",
+        nota_id: ID,
+      }),
+    );
+    expect(r).toMatchObject({ ok: false, status: 404 });
+    expect(
+      db.chamadas.some((c) =>
+        /insert into public\.vitor_fin_(pagamentos|eventos)/.test(c.text),
+      ),
+    ).toBe(false);
+  });
+
+  it("pagamento já cancelado: 404 e nenhum evento", async () => {
+    comSessao("socio@y.com");
+    // Só o select (where g.id) acha a linha; o update exige cancelado_em null
+    // e volta vazio, como no banco quando já foi cancelado.
+    usar([[/where g\.id = \$1/, [pagamentoRow]]]);
+    const r = await cancelarPagamento(null, form({ id: ID }));
+    expect(r).toMatchObject({ ok: false, status: 404 });
+    expect(db.chamadas.some((c) => c.text.includes("vitor_fin_eventos"))).toBe(
+      false,
+    );
   });
 });

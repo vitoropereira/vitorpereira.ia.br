@@ -1,9 +1,9 @@
 import { describe, expect, it } from "vitest";
 import {
   notaNova,
-  parcelaEdicao,
-  parcelaPagamento,
+  pagamentoNovo,
   pagarImposto,
+  parcelaEdicao,
 } from "./validacao";
 
 const ok = {
@@ -94,23 +94,28 @@ describe("demais formulários", () => {
     ).toBe(false);
   });
 
-  it("parcela: pagamento e edição validam valor e data", () => {
+  it("pagamento: imposto exige NF; outras origens descartam a NF", () => {
+    const base = { pago_em: "2026-12-04", valor: "870,57" };
     expect(
-      parcelaPagamento.safeParse({
-        id,
-        paga_em: "2026-12-04",
-        valor_pago: "1.235,14",
-        observacao: "",
-      }).success,
-    ).toBe(true);
-    // Pagamento sem valor ou com valor zero não passa.
-    expect(
-      parcelaPagamento.safeParse({ id, paga_em: "2026-12-04" }).success,
-    ).toBe(false);
-    expect(
-      parcelaPagamento.safeParse({ id, paga_em: "2026-12-04", valor_pago: "0" })
+      pagamentoNovo.safeParse({ ...base, origem: "imposto_nf", nota_id: "" })
         .success,
     ).toBe(false);
+    expect(
+      pagamentoNovo.parse({ ...base, origem: "imposto_nf", nota_id: id }),
+    ).toMatchObject({ valor: 870.57, nota_id: id });
+    expect(
+      pagamentoNovo.parse({ ...base, origem: "dinheiro", nota_id: id }).nota_id,
+    ).toBeNull();
+    expect(pagamentoNovo.safeParse({ ...base, origem: "pix" }).success).toBe(
+      false,
+    );
+    expect(
+      pagamentoNovo.safeParse({ ...base, valor: "0", origem: "acordo" })
+        .success,
+    ).toBe(false);
+  });
+
+  it("parcela: edição valida valor e descarta campo forjado", () => {
     expect(
       parcelaEdicao.safeParse({ id, valor: "0", vencimento: "2026-12-04" })
         .success,
@@ -119,8 +124,10 @@ describe("demais formulários", () => {
       id,
       valor: "500",
       vencimento: "2026-12-04",
+      valor_pago: "1000",
       ator_email: "x@y.com",
     });
     expect(r).not.toHaveProperty("ator_email");
+    expect(r).not.toHaveProperty("valor_pago");
   });
 });

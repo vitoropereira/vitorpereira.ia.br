@@ -1,4 +1,4 @@
-import type { Nota, Parcela } from "./calculos";
+import type { Nota, Pagamento, Parcela } from "./calculos";
 import type { Query } from "./db";
 
 // SQL do controle financeiro. `date` sai como texto (to_char) porque o `pg`
@@ -9,8 +9,15 @@ const NOTA_COLS = `id, numero, to_char(data_emissao, 'YYYY-MM-DD') as data_emiss
   valor, aliquota, imposto_pago, to_char(imposto_pago_em, 'YYYY-MM-DD') as imposto_pago_em,
   cancelada_em::text as cancelada_em, observacao`;
 
+// valor_pago/paga_em ficaram na tabela só como histórico (0004): o pago agora
+// vem da cascata dos pagamentos.
 const PARCELA_COLS = `id, numero, valor, to_char(vencimento, 'YYYY-MM-DD') as vencimento,
-  valor_pago, to_char(paga_em, 'YYYY-MM-DD') as paga_em, observacao`;
+  observacao`;
+
+// `g` = pagamento, `n` = nota de origem (só quando origem = imposto_nf).
+const PAGAMENTO_COLS = `g.id, to_char(g.pago_em, 'YYYY-MM-DD') as pago_em, g.valor,
+  g.origem, g.nota_id, n.numero as nota_numero, g.observacao,
+  g.cancelado_em::text as cancelado_em`;
 
 type Cru = Record<string, unknown>;
 
@@ -29,7 +36,11 @@ const paraParcela = (r: Cru): Parcela => ({
   ...(r as unknown as Parcela),
   numero: num(r.numero),
   valor: num(r.valor),
-  valor_pago: numOuNulo(r.valor_pago),
+});
+
+const paraPagamento = (r: Cru): Pagamento => ({
+  ...(r as unknown as Pagamento),
+  valor: num(r.valor),
 });
 
 export async function listarNotas(q: Query): Promise<Nota[]> {
@@ -46,9 +57,60 @@ export async function listarParcelas(q: Query): Promise<Parcela[]> {
   return rows.map(paraParcela);
 }
 
+// Ordem da cascata: data do pagamento e, no mesmo dia, ordem de lançamento.
+export async function listarPagamentos(q: Query): Promise<Pagamento[]> {
+  const { rows } = await q<Cru>(
+    `select ${PAGAMENTO_COLS} from public.vitor_fin_pagamentos g
+       left join public.vitor_fin_notas n on n.id = g.nota_id
+      order by g.pago_em, g.created_at`,
+  );
+  return rows.map(paraPagamento);
+}
+
+export async function buscarPagamento(
+  q: Query,
+  id: string,
+): Promise<Pagamento | null> {
+  const { rows } = await q<Cru>(
+    `select ${PAGAMENTO_COLS} from public.vitor_fin_pagamentos g
+       left join public.vitor_fin_notas n on n.id = g.nota_id
+      where g.id = $1`,
+    [id],
+  );
+  return rows[0] ? paraPagamento(rows[0]) : null;
+}
+
+export async function inserirPagamento(
+  q: Query,
+  p: Pick<Pagamento, "pago_em" | "valor" | "origem" | "nota_id" | "observacao">,
+): Promise<Pagamento> {
+  const { rows } = await q<Cru>(
+    `with g as (
+       insert into public.vitor_fin_pagamentos (pago_em, valor, origem, nota_id, observacao)
+         values ($1, $2, $3, $4, $5) returning *)
+     select ${PAGAMENTO_COLS} from g left join public.vitor_fin_notas n on n.id = g.nota_id`,
+    [p.pago_em, p.valor, p.origem, p.nota_id, p.observacao],
+  );
+  return paraPagamento(rows[0]);
+}
+
+export async function marcarPagamentoCancelado(
+  q: Query,
+  id: string,
+): Promise<Pagamento | null> {
+  const { rows } = await q<Cru>(
+    `with g as (
+       update public.vitor_fin_pagamentos set cancelado_em = now()
+        where id = $1 and cancelado_em is null returning *)
+     select ${PAGAMENTO_COLS} from g left join public.vitor_fin_notas n on n.id = g.nota_id`,
+    [id],
+  );
+  return rows[0] ? paraPagamento(rows[0]) : null;
+}
+
 export type Evento = {
   id: string;
-  entidade: "nota" | "parcela";
+  entidade: "nota" | "parcela" | "pagamento";
   acao: string;
   ator_email: string;
   created_at: string;
@@ -140,43 +202,24 @@ export async function marcarCancelada(
   return rows[0] ? paraNota(rows[0]) : null;
 }
 
-export async function marcarParcelaPaga(
-  q: Query,
-  id: string,
-  pagaEm: string,
-  valorPago: number,
-  observacao: string | null,
-): Promise<Parcela | null> {
-  const { rows } = await q<Cru>(
-    `update public.vitor_fin_parcelas
-        set paga_em = $2, valor_pago = $3, observacao = coalesce($4, observacao)
-      where id = $1 and valor_pago is null returning ${PARCELA_COLS}`,
-    [id, pagaEm, valorPago, observacao],
-  );
-  return rows[0] ? paraParcela(rows[0]) : null;
-}
-
 export async function atualizarParcela(
   q: Query,
   id: string,
-  p: Pick<
-    Parcela,
-    "valor" | "vencimento" | "observacao" | "valor_pago" | "paga_em"
-  >,
+  p: Pick<Parcela, "valor" | "vencimento" | "observacao">,
 ): Promise<Parcela | null> {
   const { rows } = await q<Cru>(
     `update public.vitor_fin_parcelas
-        set valor = $2, vencimento = $3, observacao = $4, valor_pago = $5, paga_em = $6
+        set valor = $2, vencimento = $3, observacao = $4
       where id = $1 returning ${PARCELA_COLS}`,
-    [id, p.valor, p.vencimento, p.observacao, p.valor_pago, p.paga_em],
+    [id, p.valor, p.vencimento, p.observacao],
   );
   return rows[0] ? paraParcela(rows[0]) : null;
 }
 
 export type NovoEvento = {
-  entidade: "nota" | "parcela";
+  entidade: "nota" | "parcela" | "pagamento";
   entidade_id: string;
-  acao: "criar" | "editar" | "pagar_imposto" | "cancelar" | "pagar_parcela";
+  acao: "criar" | "editar" | "pagar_imposto" | "cancelar" | "lancar_pagamento";
   ator_email: string;
   antes: unknown;
   depois: unknown;

@@ -30,18 +30,6 @@ const numeroPositivo = z
 
 const dinheiro = z.preprocess(lerDinheiro, numeroPositivo);
 
-// Campo em branco = ausente (editar parcela ainda aberta não manda pagamento).
-const dinheiroOpcional = z.preprocess(
-  (v) =>
-    typeof v === "string" && v.trim() === "" ? undefined : lerDinheiro(v),
-  numeroPositivo.optional(),
-);
-
-const dataOpcional = z.preprocess(
-  (v) => (typeof v === "string" && v.trim() === "" ? undefined : v),
-  data.optional(),
-);
-
 const textoOpcional = z
   .string()
   .trim()
@@ -84,22 +72,35 @@ export const pagarImposto = z.object({
 
 export const cancelarNota = z.object({ id });
 
-export const parcelaPagamento = z.object({
-  id,
-  paga_em: data,
-  valor_pago: dinheiro,
-  observacao: textoOpcional,
-});
-
 export const parcelaEdicao = z.object({
   id,
   valor: dinheiro,
   vencimento: data,
-  // Só valem se a parcela já está paga (correção do pagamento).
-  valor_pago: dinheiroOpcional,
-  paga_em: dataOpcional,
   observacao: textoOpcional,
 });
+
+// Imposto de NF exige a NF; as outras origens nunca levam NF (o select do form
+// pode vir preenchido mesmo trocando a origem, então zera aqui).
+export const pagamentoNovo = z
+  .object({
+    pago_em: data,
+    valor: dinheiro,
+    origem: z.enum(["dinheiro", "imposto_nf", "acordo"], "Origem inválida"),
+    nota_id: z.preprocess(
+      (v) => (typeof v === "string" && v.trim() === "" ? null : v),
+      id.nullish(),
+    ),
+    observacao: textoOpcional,
+  })
+  .refine((p) => p.origem !== "imposto_nf" || !!p.nota_id, {
+    message: "Escolha a NF do imposto",
+  })
+  .transform((p) => ({
+    ...p,
+    nota_id: p.origem === "imposto_nf" ? (p.nota_id ?? null) : null,
+  }));
+
+export const cancelarPagamento = z.object({ id });
 
 export type NotaNova = z.infer<typeof notaNova>;
 export type ParcelaEdicao = z.infer<typeof parcelaEdicao>;

@@ -8,6 +8,7 @@ import { financasConfigurado, getFinancasDb } from "@/features/financas/db";
 import {
   listarEventos,
   listarNotas,
+  listarPagamentos,
   listarParcelas,
 } from "@/features/financas/queries";
 
@@ -68,7 +69,12 @@ export default async function FinancasPage({ searchParams }: Props) {
           {ativa === "notas" ? (
             <Notas notas={dados.notas} agora={agora} />
           ) : (
-            <Parcelas parcelas={dados.parcelas} agora={agora} />
+            <Parcelas
+              parcelas={dados.parcelas}
+              pagamentos={dados.pagamentos}
+              notas={dados.notas}
+              agora={agora}
+            />
           )}
           <Trilha eventos={dados.eventos} />
         </>
@@ -79,10 +85,11 @@ export default async function FinancasPage({ searchParams }: Props) {
 
 async function carregar() {
   const db = getFinancasDb();
-  const [notas, parcelas, eventos] = await Promise.all([
+  const [notas, parcelas, pagamentos, eventos] = await Promise.all([
     listarNotas(db.query),
     listarParcelas(db.query),
+    listarPagamentos(db.query),
     listarEventos(db.query, 20),
   ]);
-  return { notas, parcelas, eventos };
+  return { notas, parcelas, pagamentos, eventos };
 }
