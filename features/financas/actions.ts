@@ -8,11 +8,13 @@ import {
   atualizarNota,
   atualizarParcela,
   buscarNota,
+  buscarPagamento,
   buscarParcela,
   inserirNota,
+  inserirPagamento,
   marcarCancelada,
   marcarImpostoPago,
-  marcarParcelaPaga,
+  marcarPagamentoCancelado,
   registrarEvento,
   type NovoEvento,
 } from "./queries";
@@ -71,6 +73,10 @@ async function executar<S>(
     // 23505 = unique_violation (NF repetida na mesma data de emissão).
     if ((e as { code?: string }).code === "23505") {
       return falha(409, "Já existe uma NF com esse número e data.");
+    }
+    // 23503 = foreign_key_violation (NF do pagamento não existe).
+    if ((e as { code?: string }).code === "23503") {
+      return falha(400, "NF não encontrada.");
     }
     return falha(500, "Não foi possível gravar agora.");
   }
@@ -147,31 +153,6 @@ export async function cancelarNota(
   });
 }
 
-export async function pagarParcela(
-  _prev: Resultado | null,
-  fd: FormData,
-): Promise<Resultado> {
-  return executar(fd, v.parcelaPagamento, async (q, d) => {
-    const antes = await buscarParcela(q, d.id);
-    if (!antes) return null;
-    const depois = await marcarParcelaPaga(
-      q,
-      d.id,
-      d.paga_em,
-      d.valor_pago,
-      d.observacao,
-    );
-    if (!depois) return null;
-    return {
-      entidade: "parcela",
-      entidade_id: d.id,
-      acao: "pagar_parcela",
-      antes,
-      depois,
-    };
-  });
-}
-
 export async function editarParcela(
   _prev: Resultado | null,
   fd: FormData,
@@ -179,23 +160,55 @@ export async function editarParcela(
   return executar(fd, v.parcelaEdicao, async (q, { id, ...d }) => {
     const antes = await buscarParcela(q, id);
     if (!antes) return null;
-    // Parcela em aberto não ganha pagamento por aqui (há a ação própria);
-    // a paga só corrige valor e data, sempre os dois juntos.
-    const paga = antes.valor_pago !== null;
-    const valor_pago = paga ? (d.valor_pago ?? antes.valor_pago) : null;
-    const paga_em = paga ? (d.paga_em ?? antes.paga_em) : null;
-    const depois = await atualizarParcela(q, id, {
-      valor: d.valor,
-      vencimento: d.vencimento,
-      observacao: d.observacao,
-      valor_pago,
-      paga_em,
-    });
+    // Pagamento não se edita na parcela: entra como lançamento e a cascata
+    // decide o que ele quita.
+    const depois = await atualizarParcela(q, id, d);
     if (!depois) return null;
     return {
       entidade: "parcela",
       entidade_id: id,
       acao: "editar",
+      antes,
+      depois,
+    };
+  });
+}
+
+export async function lancarPagamento(
+  _prev: Resultado | null,
+  fd: FormData,
+): Promise<Resultado> {
+  return executar(fd, v.pagamentoNovo, async (q, d) => {
+    // Imposto de NF cancelada não abate o acordo.
+    if (d.nota_id) {
+      const nota = await buscarNota(q, d.nota_id);
+      if (!nota || nota.cancelada_em) return null;
+    }
+    const pagamento = await inserirPagamento(q, d);
+    return {
+      entidade: "pagamento",
+      entidade_id: pagamento.id,
+      acao: "lancar_pagamento",
+      antes: null,
+      depois: pagamento,
+    };
+  });
+}
+
+// Lançamento errado se cancela (fica na trilha), nunca se apaga.
+export async function cancelarPagamento(
+  _prev: Resultado | null,
+  fd: FormData,
+): Promise<Resultado> {
+  return executar(fd, v.cancelarPagamento, async (q, d) => {
+    const antes = await buscarPagamento(q, d.id);
+    if (!antes) return null;
+    const depois = await marcarPagamentoCancelado(q, d.id);
+    if (!depois) return null;
+    return {
+      entidade: "pagamento",
+      entidade_id: d.id,
+      acao: "cancelar",
       antes,
       depois,
     };

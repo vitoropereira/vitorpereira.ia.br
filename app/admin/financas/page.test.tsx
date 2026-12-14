@@ -84,8 +84,22 @@ describe("/admin/financas — conteúdo", () => {
           numero: 1,
           valor: "500.00",
           vencimento: "2020-01-10",
-          paga_em: null,
           observacao: null,
+        },
+      ],
+    ],
+    [
+      /from public\.vitor_fin_pagamentos/,
+      [
+        {
+          id: "g1",
+          pago_em: "2020-01-05",
+          valor: "300.00",
+          origem: "imposto_nf",
+          nota_id: "n1",
+          nota_numero: "77",
+          observacao: null,
+          cancelado_em: null,
         },
       ],
     ],
@@ -113,12 +127,16 @@ describe("/admin/financas — conteúdo", () => {
     expect(html).toContain("socio@y.com criou nota");
   });
 
-  it("aba parcelas: resumo e parcela atrasada", async () => {
+  it("aba parcelas: pagamento parcial não quita e mostra a origem", async () => {
     comUsuario("socio@y.com");
     estado.db = criarFakeDb(rotas);
     const html = renderToStaticMarkup(await FinancasPage(props("parcelas")));
     expect(html).toContain("Parcelas pagas");
+    expect(html).toContain("0/1");
     expect(html).toContain("ATRASADA");
+    expect(html).toContain("falta R$\u00a0200,00");
+    expect(html).toContain("Imposto NF 77");
+    expect(html).toContain("Lançar pagamento");
   });
 
   it("sem a env mostra o aviso e não faz query", async () => {

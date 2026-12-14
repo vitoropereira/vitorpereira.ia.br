@@ -7,6 +7,7 @@ const ROTULO: Record<string, string> = {
   pagar_imposto: "pagou o imposto de",
   cancelar: "cancelou",
   pagar_parcela: "pagou",
+  lancar_pagamento: "lançou",
 };
 
 export function Trilha({ eventos }: { eventos: Evento[] }) {

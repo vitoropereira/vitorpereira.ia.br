@@ -1,10 +1,12 @@
 import { describe, expect, it } from "vitest";
 import {
+  distribuir,
   resumoParcelas,
   statusNota,
   statusParcela,
   totaisNotas,
   type Nota,
+  type Pagamento,
   type Parcela,
 } from "./calculos";
 
@@ -24,13 +26,29 @@ const nota = (o: Partial<Nota> = {}): Nota => ({
 const parcela = (o: Partial<Parcela> = {}): Parcela => ({
   id: "p1",
   numero: 1,
-  valor: 500,
+  valor: 1000,
   vencimento: "2026-12-10",
-  valor_pago: null,
-  paga_em: null,
   observacao: null,
   ...o,
 });
+
+const pag = (o: Partial<Pagamento> = {}): Pagamento => ({
+  id: "g1",
+  pago_em: "2026-01-01",
+  valor: 1000,
+  origem: "dinheiro",
+  nota_id: null,
+  nota_numero: null,
+  observacao: null,
+  cancelado_em: null,
+  ...o,
+});
+
+const tres = [
+  parcela({ id: "1", numero: 1, vencimento: "2026-10-01" }),
+  parcela({ id: "2", numero: 2, vencimento: "2026-11-01" }),
+  parcela({ id: "3", numero: 3, vencimento: "2027-01-01" }),
+];
 
 const hoje = new Date("2026-12-04T15:00:00Z");
 
@@ -90,39 +108,6 @@ describe("statusNota", () => {
         hoje,
       ),
     ).toBe("CANCELADA");
-  });
-});
-
-describe("statusParcela", () => {
-  it("paga é PAGA", () => {
-    expect(
-      statusParcela(
-        parcela({
-          valor_pago: 500,
-          paga_em: "2026-12-01",
-          vencimento: "2026-01-01",
-        }),
-        hoje,
-      ),
-    ).toBe("PAGA");
-  });
-
-  it("vencida e aberta é ATRASADA", () => {
-    expect(statusParcela(parcela({ vencimento: "2026-12-03" }), hoje)).toBe(
-      "ATRASADA",
-    );
-  });
-
-  it("vence hoje ainda é A VENCER", () => {
-    expect(statusParcela(parcela({ vencimento: "2026-12-04" }), hoje)).toBe(
-      "A VENCER",
-    );
-  });
-
-  it("vencimento futuro é A VENCER", () => {
-    expect(statusParcela(parcela({ vencimento: "2027-03-01" }), hoje)).toBe(
-      "A VENCER",
-    );
   });
 });
 
@@ -210,69 +195,129 @@ describe("totaisNotas", () => {
   });
 });
 
+describe("distribuir (cascata)", () => {
+  it("menos que o valor não quita: fica o que falta", () => {
+    const d = distribuir(tres, [pag({ valor: 870.57 })]);
+    expect(d.parcelas[0]).toMatchObject({ recebido: 870.57, falta: 129.43 });
+    expect(d.parcelas[1]).toMatchObject({ recebido: 0, falta: 1000 });
+  });
+
+  it("o próximo pagamento completa a parcela e a sobra vai pra seguinte, com a origem de cada pedaço", () => {
+    const d = distribuir(tres, [
+      pag({ id: "a", valor: 870.57, origem: "imposto_nf", nota_numero: "X" }),
+      pag({
+        id: "b",
+        pago_em: "2026-02-01",
+        valor: 735,
+        origem: "imposto_nf",
+        nota_numero: "Y",
+      }),
+    ]);
+    const [p1, p2] = d.parcelas;
+    expect(p1.falta).toBe(0);
+    expect(p1.pedacos.map((x) => [x.pagamento.id, x.valor])).toEqual([
+      ["a", 870.57],
+      ["b", 129.43],
+    ]);
+    expect(p2.pedacos.map((x) => [x.pagamento.id, x.valor])).toEqual([
+      ["b", 605.57],
+    ]);
+    expect(p2.falta).toBe(394.43);
+  });
+
+  it("um pagamento grande quita várias parcelas", () => {
+    const d = distribuir(tres, [pag({ valor: 2500 })]);
+    expect(d.parcelas.map((p) => p.falta)).toEqual([0, 0, 500]);
+  });
+
+  it("ordena por data do pagamento, não pela ordem da lista", () => {
+    const d = distribuir(tres, [
+      pag({ id: "novo", pago_em: "2026-03-01", valor: 300 }),
+      pag({ id: "velho", pago_em: "2026-01-01", valor: 900 }),
+    ]);
+    expect(d.parcelas[0].pedacos.map((x) => x.pagamento.id)).toEqual([
+      "velho",
+      "novo",
+    ]);
+  });
+
+  it("pagamento cancelado não conta", () => {
+    const d = distribuir(tres, [pag({ cancelado_em: "2026-12-01 10:00" })]);
+    expect(d.parcelas[0].recebido).toBe(0);
+  });
+
+  it("centavos não se perdem: soma recebida + sobra = soma lançada", () => {
+    const valores = [0.1, 0.2, 333.33, 999.99, 1235.14, 1.01];
+    const d = distribuir(
+      tres,
+      valores.map((valor, i) => pag({ id: String(i), valor })),
+    );
+    const recebido = d.parcelas.reduce(
+      (s, p) => s + Math.round(p.recebido * 100),
+      0,
+    );
+    expect(recebido + Math.round(d.sobra * 100)).toBe(
+      valores.reduce((s, v) => s + Math.round(v * 100), 0),
+    );
+  });
+
+  it("recebido além de todas as parcelas vira sobra", () => {
+    const d = distribuir(tres, [pag({ valor: 3200 })]);
+    expect(d.sobra).toBe(200);
+  });
+});
+
+describe("statusParcela", () => {
+  const st = (pagamentos: Pagamento[], i = 0) =>
+    statusParcela(distribuir(tres, pagamentos).parcelas[i], hoje);
+
+  it("só é PAGA com o valor inteiro", () => {
+    expect(st([pag({ valor: 1000 })])).toBe("PAGA");
+    expect(st([pag({ valor: 999.99 })])).toBe("ATRASADA");
+  });
+
+  it("vencida e aberta é ATRASADA", () => {
+    expect(st([], 1)).toBe("ATRASADA");
+  });
+
+  it("não vencida com parte recebida é PARCIAL", () => {
+    expect(st([pag({ valor: 2100 })], 2)).toBe("PARCIAL");
+  });
+
+  it("não vencida sem nada é A VENCER", () => {
+    expect(st([], 2)).toBe("A VENCER");
+  });
+
+  it("vence hoje ainda não é ATRASADA", () => {
+    const d = distribuir([parcela({ vencimento: "2026-12-04" })], []);
+    expect(statusParcela(d.parcelas[0], hoje)).toBe("A VENCER");
+  });
+});
+
 describe("resumoParcelas", () => {
   it("lista vazia não tem próxima", () => {
-    expect(resumoParcelas([], hoje)).toEqual({
+    expect(resumoParcelas(distribuir([], []), hoje)).toEqual({
       pago: 0,
       pagas: 0,
       total: 0,
       proxima: null,
       atrasadas: 0,
+      sobra: 0,
     });
   });
 
-  it("conta pagas, atrasadas e acha a próxima em aberto pelo vencimento", () => {
-    const ps = [
-      parcela({
-        id: "1",
-        numero: 1,
-        valor_pago: 500,
-        paga_em: "2026-11-10",
-        vencimento: "2026-11-10",
-        valor: 500,
-      }),
-      parcela({ id: "2", numero: 2, vencimento: "2026-12-01" }),
-      parcela({ id: "4", numero: 4, vencimento: "2027-02-10" }),
-      parcela({ id: "3", numero: 3, vencimento: "2027-01-10" }),
-    ];
-    const r = resumoParcelas(ps, hoje);
-    expect(r.pago).toBe(500);
+  it("pago soma o recebido (inclusive parcial); próxima é a primeira não quitada", () => {
+    const r = resumoParcelas(distribuir(tres, [pag({ valor: 1410.14 })]), hoje);
+    expect(r.pago).toBe(1410.14);
     expect(r.pagas).toBe(1);
-    expect(r.total).toBe(4);
+    expect(r.total).toBe(3);
     expect(r.atrasadas).toBe(1);
-    // A atrasada é a mais antiga em aberto, então é a "próxima".
     expect(r.proxima?.id).toBe("2");
   });
 
-  it("total pago soma o valor_pago, não o previsto", () => {
-    const r = resumoParcelas(
-      [
-        parcela({
-          id: "1",
-          valor: 500,
-          valor_pago: 175,
-          paga_em: "2026-11-01",
-        }),
-        parcela({
-          id: "2",
-          numero: 2,
-          valor: 500,
-          valor_pago: 1235.14,
-          paga_em: "2026-12-01",
-        }),
-      ],
-      hoje,
-    );
-    expect(r.pago).toBe(1410.14);
-    expect(r.pagas).toBe(2);
-  });
-
   it("todas pagas: sem próxima", () => {
-    const r = resumoParcelas(
-      [parcela({ valor_pago: 500, paga_em: "2026-12-01" })],
-      hoje,
-    );
+    const r = resumoParcelas(distribuir(tres, [pag({ valor: 3000 })]), hoje);
     expect(r.proxima).toBeNull();
-    expect(r.pagas).toBe(1);
+    expect(r.pagas).toBe(3);
   });
 });
