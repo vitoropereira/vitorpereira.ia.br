@@ -603,9 +603,9 @@ create table if not exists casa_fin.lancamento (
   essencialidade smallint check (essencialidade between 0 and 5),
   essencialidade_motivo text,
   importacao_id uuid not null references casa_fin.importacao (id),
-  -- trava de sinal
+  -- trava de sinal: receita nunca sai. Despesa pode entrar positiva (estorno,
+  -- rateio recebido), que o fechamento soma na despesa e abate do déficit.
   check (not (fluxo = 'receita' and valor < 0)),
-  check (not (fluxo = 'despesa' and valor > 0)),
   check ((fluxo = 'interno') = (interno_tipo is not null))
 );
 create index if not exists lancamento_comp_idx on casa_fin.lancamento (competencia, conta_id);
@@ -1225,6 +1225,13 @@ chave; dois gêmeos, duas chaves.
 O resumo das checagens é gravado em `importacao.resumo` e impresso. Os **valores esperados**
 (totais por mês) **não** vão para fixtures versionadas; o ETL os obtém do SQLite e dos scripts do
 Domus em tempo de execução.
+
+**O que a primeira versão (P4) faz e o que fica para depois.** Carrega dimensões, faturas,
+itens, lançamentos (com `interno_tipo`) e `competencia_status`, e roda C1–C6 e C10. Ficam para
+PRs seguintes: `par_id` das transferências, `override` (os do extrato já estão aplicados no
+SQLite, e a C5 prova isso), regras, parcelas futuras com C7 (P7), parsers de `.md` com C8, insights
+e C9. Credencial: o ETL lê só `CASA_ETL_DATABASE_URL` (e `CASA_ETL_DATABASE_CA`) do ambiente; quem
+roda carrega o arquivo de env antes, e a senha nunca entra no repo.
 
 **Carga mensal depois da fase 1.** Mesmo comando, com o mês novo no SQLite: as checagens valem
 mês a mês e a idempotência garante que meses antigos não mudam (salvo correção feita no Domus,

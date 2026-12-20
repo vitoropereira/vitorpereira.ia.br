@@ -13,7 +13,7 @@ const ESTE = relative(root, __filename);
 type Arquivo = { caminho: string; conteudo: string };
 
 const ENV =
-  /\bSOCIAL_READER_DATABASE_(URL|CA)\b|\bCONTENT_OS_READ_TOKEN\b|\bFINANCAS_DATABASE_(URL|CA)\b|\bCASA_(DATABASE_(URL|CA)|ETL_DATABASE_URL|OWNER_EMAIL)\b/;
+  /\bSOCIAL_READER_DATABASE_(URL|CA)\b|\bCONTENT_OS_READ_TOKEN\b|\bFINANCAS_DATABASE_(URL|CA)\b|\bCASA_(DATABASE_(URL|CA)|ETL_DATABASE_(URL|CA)|OWNER_EMAIL)\b/;
 // `queries/` cobre também o import relativo `../queries/readerDb`. O leitor do
 // content-os carrega o token do GitHub, que também é segredo de servidor. O
 // db e as queries de finanças (papel financas_app, que escreve) idem.
