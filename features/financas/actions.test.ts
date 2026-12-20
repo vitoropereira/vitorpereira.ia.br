@@ -170,7 +170,7 @@ describe("criarNota", () => {
       id: ID,
       valor: 1000,
     });
-    expect(revalidatePath).toHaveBeenCalledWith("/admin/financas");
+    expect(revalidatePath).toHaveBeenCalledWith("/admin/financas/acordo-4trip");
   });
 
   it("NF repetida vira 409", async () => {

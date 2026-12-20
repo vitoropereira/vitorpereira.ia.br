@@ -13,14 +13,14 @@ const ESTE = relative(root, __filename);
 type Arquivo = { caminho: string; conteudo: string };
 
 const ENV =
-  /\bSOCIAL_READER_DATABASE_(URL|CA)\b|\bCONTENT_OS_READ_TOKEN\b|\bFINANCAS_DATABASE_(URL|CA)\b/;
+  /\bSOCIAL_READER_DATABASE_(URL|CA)\b|\bCONTENT_OS_READ_TOKEN\b|\bFINANCAS_DATABASE_(URL|CA)\b|\bCASA_(DATABASE_(URL|CA)|ETL_DATABASE_URL|OWNER_EMAIL)\b/;
 // `queries/` cobre também o import relativo `../queries/readerDb`. O leitor do
 // content-os carrega o token do GitHub, que também é segredo de servidor. O
 // db e as queries de finanças (papel financas_app, que escreve) idem.
 const MODULO_SERVIDOR =
-  /(?:queries|content-os|\.)\/(readerDb|painel|pecas|casamentos|leitor)\b|(?:financas|\.)\/(db|queries)\b/;
+  /(?:queries|content-os|\.)\/(readerDb|painel|pecas|casamentos|leitor)\b|(?:financas|casa|\.)\/(db|queries)\b/;
 const PUBLICA =
-  /NEXT_PUBLIC_SOCIAL_READER|NEXT_PUBLIC_\w*SOCIAL\w*DATABASE|NEXT_PUBLIC_CONTENT_OS|NEXT_PUBLIC_FINANCAS/;
+  /NEXT_PUBLIC_SOCIAL_READER|NEXT_PUBLIC_\w*SOCIAL\w*DATABASE|NEXT_PUBLIC_CONTENT_OS|NEXT_PUBLIC_FINANCAS|NEXT_PUBLIC_CASA/;
 
 const ehClient = (src: string) =>
   /^(?:\s|\/\/[^\n]*\n|\/\*[\s\S]*?\*\/)*["']use client["']/.test(src);
@@ -137,6 +137,25 @@ describe("violacoes (o detector funciona)", () => {
         ]),
       ).toHaveLength(1);
     }
+  });
+
+  it("use client que cita a env ou importa o db da casa é violação", () => {
+    for (const conteudo of [
+      `"use client";\nconst u = process.env.CASA_DATABASE_URL;`,
+      `"use client";\nconst d = process.env.CASA_OWNER_EMAIL;`,
+      `"use client";\nimport * as m from "@/features/casa/db";`,
+      `"use client";\nimport * as m from "@/features/casa/queries";`,
+    ]) {
+      expect(violacoes([{ caminho: "x.tsx", conteudo }])).toHaveLength(1);
+    }
+  });
+
+  it("env NEXT_PUBLIC_ da casa é violação em qualquer arquivo", () => {
+    expect(
+      violacoes([
+        { caminho: ".env.example", conteudo: "NEXT_PUBLIC_CASA_OWNER_EMAIL=" },
+      ]),
+    ).toHaveLength(1);
   });
 
   it("env NEXT_PUBLIC_ de finanças é violação em qualquer arquivo", () => {

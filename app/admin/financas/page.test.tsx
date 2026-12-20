@@ -1,12 +1,8 @@
 // @vitest-environment node
 import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { criarFakeDb } from "@/features/financas/fakeDb";
 
-const { getUser, estado } = vi.hoisted(() => ({
-  getUser: vi.fn(),
-  estado: { db: null as unknown },
-}));
+const { getUser } = vi.hoisted(() => ({ getUser: vi.fn() }));
 
 vi.mock("@/lib/supabase/server", () => ({
   createClient: async () => ({ auth: { getUser } }),
@@ -19,23 +15,29 @@ vi.mock("next/navigation", () => ({
     throw new Error("FORBIDDEN");
   }),
 }));
-vi.mock("next/cache", () => ({ revalidatePath: vi.fn() }));
+// O banco do acordo não pode ser tocado por esta página: qualquer import dele
+// que chegue a ser chamado derruba o teste.
 vi.mock("@/features/financas/db", () => ({
-  financasConfigurado: () => Boolean(process.env.FINANCAS_DATABASE_URL),
-  getFinancasDb: () => estado.db,
+  financasConfigurado: () => {
+    throw new Error("tocou o banco do acordo");
+  },
+  getFinancasDb: () => {
+    throw new Error("tocou o banco do acordo");
+  },
 }));
 
-import FinancasPage from "./page";
+import DadosFinanceirosPage from "./page";
 
 const comUsuario = (email: string) =>
   getUser.mockResolvedValue({ data: { user: { email } }, error: null });
-
 const props = (aba?: string) => ({ searchParams: Promise.resolve({ aba }) });
 
 beforeEach(() => {
-  vi.stubEnv("ADMIN_ACCESS", "x@y.com:redes,socio@y.com:financas");
-  vi.stubEnv("FINANCAS_DATABASE_URL", "postgres://fake");
-  estado.db = criarFakeDb();
+  vi.stubEnv(
+    "ADMIN_ACCESS",
+    "dono@y.com:casa|financas,socio@y.com:financas,root@y.com:*,outro@y.com:casa,x@y.com:redes",
+  );
+  vi.stubEnv("CASA_OWNER_EMAIL", "dono@y.com");
 });
 
 afterEach(() => {
@@ -44,106 +46,71 @@ afterEach(() => {
 });
 
 describe("/admin/financas — resistência", () => {
-  it("sem sessão redireciona para o login e não faz query", async () => {
+  it("A1: sem sessão vai para o login", async () => {
     getUser.mockResolvedValue({ data: { user: null }, error: null });
-    await expect(FinancasPage(props())).rejects.toThrow(
+    await expect(DadosFinanceirosPage(props())).rejects.toThrow(
       "REDIRECT:/admin/login",
     );
-    expect((estado.db as { chamadas: unknown[] }).chamadas).toHaveLength(0);
   });
 
-  it("sem a seção financas dá 403 e não faz query", async () => {
+  it("A2: o sócio (só financas) é mandado para o acordo", async () => {
+    comUsuario("socio@y.com");
+    await expect(DadosFinanceirosPage(props())).rejects.toThrow(
+      "REDIRECT:/admin/financas/acordo-4trip",
+    );
+  });
+
+  it("A3: * não é dono, vai para o acordo como o sócio", async () => {
+    comUsuario("root@y.com");
+    vi.stubEnv("CASA_OWNER_EMAIL", "root@y.com");
+    await expect(DadosFinanceirosPage(props())).rejects.toThrow(
+      "REDIRECT:/admin/financas/acordo-4trip",
+    );
+  });
+
+  it("A4: listado com casa mas diferente do dono dá 403", async () => {
+    comUsuario("outro@y.com");
+    await expect(DadosFinanceirosPage(props())).rejects.toThrow("FORBIDDEN");
+  });
+
+  it("A5: CASA_OWNER_EMAIL vazia barra até o dono (cai no acordo)", async () => {
+    comUsuario("dono@y.com");
+    vi.stubEnv("CASA_OWNER_EMAIL", "");
+    await expect(DadosFinanceirosPage(props())).rejects.toThrow(
+      "REDIRECT:/admin/financas/acordo-4trip",
+    );
+    comUsuario("outro@y.com");
+    await expect(DadosFinanceirosPage(props())).rejects.toThrow("FORBIDDEN");
+  });
+
+  it("sem nenhuma das duas seções dá 403", async () => {
     comUsuario("x@y.com");
-    await expect(FinancasPage(props())).rejects.toThrow("FORBIDDEN");
-    expect((estado.db as { chamadas: unknown[] }).chamadas).toHaveLength(0);
+    await expect(DadosFinanceirosPage(props())).rejects.toThrow("FORBIDDEN");
+  });
+
+  it("link antigo ?aba= do acordo segue para a rota nova, para os dois perfis", async () => {
+    for (const email of ["socio@y.com", "dono@y.com"]) {
+      comUsuario(email);
+      await expect(DadosFinanceirosPage(props("parcelas"))).rejects.toThrow(
+        "REDIRECT:/admin/financas/acordo-4trip?aba=parcelas",
+      );
+    }
+  });
+
+  it("aba desconhecida não vira parâmetro do redirect", async () => {
+    comUsuario("socio@y.com");
+    await expect(DadosFinanceirosPage(props("x&y=1"))).rejects.toThrow(
+      /^REDIRECT:\/admin\/financas\/acordo-4trip$/,
+    );
   });
 });
 
 describe("/admin/financas — conteúdo", () => {
-  const rotas: Parameters<typeof criarFakeDb>[0] = [
-    [
-      /from public\.vitor_fin_notas/,
-      [
-        {
-          id: "n1",
-          numero: "42",
-          data_emissao: "2026-12-01",
-          valor: "1000.00",
-          aliquota: "0.0700",
-          imposto_pago_em: null,
-          cancelada_em: null,
-          observacao: null,
-        },
-      ],
-    ],
-    [
-      /from public\.vitor_fin_parcelas/,
-      [
-        {
-          id: "p1",
-          numero: 1,
-          valor: "500.00",
-          vencimento: "2020-01-10",
-          observacao: null,
-        },
-      ],
-    ],
-    [
-      /from public\.vitor_fin_pagamentos/,
-      [
-        {
-          id: "g1",
-          pago_em: "2020-01-05",
-          valor: "300.00",
-          origem: "imposto_nf",
-          nota_id: "n1",
-          nota_numero: "77",
-          observacao: null,
-          cancelado_em: null,
-        },
-      ],
-    ],
-    [
-      /from public\.vitor_fin_eventos/,
-      [
-        {
-          id: "e1",
-          entidade: "nota",
-          acao: "criar",
-          ator_email: "socio@y.com",
-          created_at: "2026-12-04T15:00:00Z",
-        },
-      ],
-    ],
-  ];
-
-  it("aba notas: cards, tabela com rolagem e trilha", async () => {
-    comUsuario("socio@y.com");
-    estado.db = criarFakeDb(rotas);
-    const html = renderToStaticMarkup(await FinancasPage(props()));
-    expect(html).toContain("Imposto pendente");
-    expect(html).toContain("overflow-x-auto");
-    expect(html).toContain("PENDENTE");
-    expect(html).toContain("socio@y.com criou nota");
-  });
-
-  it("aba parcelas: pagamento parcial não quita e mostra a origem", async () => {
-    comUsuario("socio@y.com");
-    estado.db = criarFakeDb(rotas);
-    const html = renderToStaticMarkup(await FinancasPage(props("parcelas")));
-    expect(html).toContain("Parcelas pagas");
-    expect(html).toContain("0/1");
-    expect(html).toContain("ATRASADA");
-    expect(html).toContain("falta R$\u00a0200,00");
-    expect(html).toContain("Imposto NF 77");
-    expect(html).toContain("Lançar pagamento");
-  });
-
-  it("sem a env mostra o aviso e não faz query", async () => {
-    comUsuario("socio@y.com");
-    vi.stubEnv("FINANCAS_DATABASE_URL", "");
-    const html = renderToStaticMarkup(await FinancasPage(props()));
-    expect(html).toContain("FINANCAS_DATABASE_URL");
-    expect((estado.db as { chamadas: unknown[] }).chamadas).toHaveLength(0);
+  it("A6: o dono vê Dados financeiros com as duas abas", async () => {
+    comUsuario("Dono@Y.com");
+    const html = renderToStaticMarkup(await DadosFinanceirosPage(props()));
+    expect(html).toContain("<h1");
+    expect(html).toContain("Dados financeiros");
+    expect(html).toContain('href="/admin/financas/acordo-4trip"');
   });
 });

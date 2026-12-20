@@ -9,7 +9,9 @@ type Check =
   | { ok: true; admin: Admin }
   | { ok: false; reason: "unauthenticated" | "forbidden" };
 
-async function check(section?: AdminSection): Promise<Check> {
+// Exportada para a página que decide entre seções (/admin/financas): ela
+// precisa saber "não é dono" sem que isso já vire 403.
+export async function checkAdmin(section?: AdminSection): Promise<Check> {
   // getUser valida o token no Auth; getSession só decodifica o cookie, que o
   // cliente pode forjar. Sem env ou Auth fora do ar conta como sem sessão:
   // manda pro login (que também tolera isso) em vez de estourar 500.
@@ -24,8 +26,9 @@ async function check(section?: AdminSection): Promise<Check> {
   if (!email) return { ok: false, reason: "unauthenticated" };
 
   const env = process.env.ADMIN_ACCESS;
+  const owner = process.env.CASA_OWNER_EMAIL;
   const allowed = section
-    ? canAccess(email, section, env)
+    ? canAccess(email, section, env, owner)
     : isListed(email, env);
   if (!allowed) return { ok: false, reason: "forbidden" };
 
@@ -33,7 +36,7 @@ async function check(section?: AdminSection): Promise<Check> {
     ok: true,
     admin: {
       email: normalizeEmail(email),
-      sections: allowedSections(email, env),
+      sections: allowedSections(email, env, owner),
     },
   };
 }
@@ -41,7 +44,7 @@ async function check(section?: AdminSection): Promise<Check> {
 // Toda página de /admin (menos o login) chama isto antes de qualquer dado.
 // Sem seção, basta estar na lista com qualquer seção.
 export async function requireAdmin(section?: AdminSection): Promise<Admin> {
-  const result = await check(section);
+  const result = await checkAdmin(section);
   if (!result.ok) {
     if (result.reason === "unauthenticated") redirect("/admin/login");
     forbidden();
@@ -53,7 +56,7 @@ export async function requireAdmin(section?: AdminSection): Promise<Admin> {
 export async function requireAdminApi(
   section?: AdminSection,
 ): Promise<Admin | Response> {
-  const result = await check(section);
+  const result = await checkAdmin(section);
   if (result.ok) return result.admin;
   return result.reason === "unauthenticated"
     ? Response.json({ error: "unauthorized" }, { status: 401 })
