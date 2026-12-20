@@ -133,7 +133,9 @@ export function PorFatura({
                     <th className="hidden py-2 pr-3 font-normal md:table-cell">
                       Categoria
                     </th>
-                    <th className="py-2 pr-3 font-normal">Pessoa</th>
+                    <th className="hidden py-2 pr-3 font-normal sm:table-cell">
+                      Pessoa
+                    </th>
                     <th className="py-2 pr-3 font-normal">Faixa</th>
                     <th className="py-2 text-right font-normal">Valor</th>
                   </tr>
@@ -146,7 +148,7 @@ export function PorFatura({
                         <td className="hidden py-2 pr-3 tabular-nums sm:table-cell">
                           {diaMes(i.data)}
                         </td>
-                        <td className="py-2 pr-3">
+                        <td className="py-2 pr-3 [overflow-wrap:anywhere]">
                           {i.descricao}{" "}
                           {i.parcela && (
                             <span className="text-muted-foreground text-xs">
@@ -157,7 +159,9 @@ export function PorFatura({
                         <td className="hidden py-2 pr-3 md:table-cell">
                           {i.categoria ?? "—"}
                         </td>
-                        <td className="py-2 pr-3">{i.pessoa ?? "Sem dono"}</td>
+                        <td className="hidden py-2 pr-3 sm:table-cell">
+                          {i.pessoa ?? "Sem dono"}
+                        </td>
                         <td className="py-2 pr-3">
                           <span
                             className="inline-block min-w-5 rounded px-1 text-center text-xs font-semibold text-white dark:text-[#04121b]"
@@ -168,7 +172,7 @@ export function PorFatura({
                           </span>
                         </td>
                         <td
-                          className={`py-2 text-right tabular-nums ${i.valor < 0 ? "text-(--ok)" : ""}`}
+                          className={`py-2 text-right whitespace-nowrap tabular-nums ${i.valor < 0 ? "text-(--ok)" : ""}`}
                         >
                           {brl(i.valor)}
                         </td>

@@ -238,6 +238,17 @@ describe("/admin/financas — conteúdo", () => {
     );
   });
 
+  it("mês sem essencialidade calculada diz isso em vez de 100% não classificável", async () => {
+    comUsuario("dono@y.com");
+    estado.db = criarFakeDb([
+      [/essencialidade as faixa/, [{ faixa: null, total: "90.00" }]],
+      ...rotas!,
+    ]);
+    const html = renderToStaticMarkup(await DadosFinanceirosPage(props()));
+    expect(html).toContain("ainda não foi calculada");
+    expect(html).not.toContain("cortável");
+  });
+
   it("?aba=acordo do design vai para a rota do acordo", async () => {
     comUsuario("dono@y.com");
     await expect(DadosFinanceirosPage(props("acordo"))).rejects.toThrow(

@@ -18,7 +18,7 @@ export function Quadro({ celulas }: { celulas: Celula[] }) {
           className={`flex flex-col gap-0.5 px-4 py-3 ${i % 2 ? "border-l" : ""} ${i >= 2 ? "border-t md:border-t-0" : ""} ${i === 2 ? "md:border-l" : ""}`}
         >
           <span className="text-muted-foreground text-xs">{c.rotulo}</span>
-          <span className="text-2xl font-semibold tracking-tight tabular-nums">
+          <span className="text-lg font-semibold tracking-tight tabular-nums sm:text-2xl">
             {c.valor}
           </span>
           {c.nota && <span className="text-xs">{c.nota}</span>}

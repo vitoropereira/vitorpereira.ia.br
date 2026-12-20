@@ -80,7 +80,11 @@ export function Consolidado({
         titulo="Para que serviu o dinheiro"
         sub="Cada lançamento numa faixa de 5 (essencial) a 1 (supérfluo)."
       >
-        {dados.comItens ? (
+        {dados.comItens && dados.faixas.every((f) => f.faixa == null) ? (
+          <p className="text-muted-foreground text-sm">
+            A essencialidade deste mês ainda não foi calculada no Domus.
+          </p>
+        ) : dados.comItens ? (
           <>
             <div
               className="flex h-11 gap-0.5 overflow-hidden rounded-md"
