@@ -1,7 +1,18 @@
-# Financeiro dinâmico — fase 1 (estudo, PRD e spec técnico)
+# Financeiro dinâmico — fases 1 a 3 (estudo, PRD e spec técnico)
 
-> **Status:** proposta, 2026-12-20. Nada implementado. A migration e o ETL descritos
-> aqui são **propostas em texto**: nenhuma escrita no Supabase de produção sai deste PR.
+> **Status:** proposta, 2026-12-20, revisada no mesmo dia com as respostas do Vitor
+> (rota, acesso, fase 2) e o escopo novo (previsões, dívidas, projeção de caixa, quitação,
+> alertas). Nada implementado. A migration e o ETL descritos aqui são **propostas em
+> texto**: nenhuma escrita no Supabase de produção sai deste PR.
+>
+> | Fase  | Entrega                                                                                     | Seções |
+> | ----- | ------------------------------------------------------------------------------------------- | ------ |
+> | **1** | relatórios dinâmicos, todos os meses no banco (carga pelo ETL a partir do Domus)            | §2–§9  |
+> | **2** | subir fatura e extrato pelo admin; o relatório se monta                                     | §12    |
+> | **3** | previsões, conciliação previsto × realizado, dívidas, projeção de caixa, quitação e alertas | §13    |
+>
+> O schema das três fases entra **já na migration da fase 1** (tabelas vazias), para que as
+> fases seguintes só concedam permissões e adicionem código, sem migração destrutiva (§7.2, §14).
 >
 > **Repo público.** Este documento não traz nenhum número real da família, final de
 > cartão, nome de instituição financeira, nome de dependente nem conta bancária. Os
@@ -125,15 +136,19 @@ essencialidade, fluxo), separação por mês, comparativo mês a mês, worklists
 
 ### Não-objetivos (fase 1)
 
-- **Ingestão de documento pelo admin** (upload de PDF/CSV/OFX, parsing, classificação). O schema
-  fica pronto; o fluxo é fase 2.
-- **Editar dado pela tela** (reclassificar item, confirmar contraparte, escrever a leitura do mês).
-  Fase 1 é **somente leitura**; a fonte da verdade continua sendo o Domus.
-- **Dívida fora de cartão** (consignado em folha, empréstimos), contracheques, saldo de
-  investimentos, `STATUS.md`. Listados como pendência de fase 2 (§11).
-- Acesso de outra pessoa da família. Fase 1 é **um único dono**.
+- **Ingestão de documento pelo admin** (upload de PDF/CSV/OFX, parsing, classificação): fase 2
+  (§12). O schema fica pronto já na fase 1.
+- **Editar dado pela tela** (reclassificar item, confirmar contraparte, escrever a leitura do mês):
+  fase 2. Fase 1 é **somente leitura**, e a fonte da verdade continua sendo o Domus.
+- **Previsões, dívidas (consignado em folha, empréstimos), contracheques, projeção de caixa,
+  quitação e alertas:** fase 3 (§13). O schema fica pronto já na fase 1.
+- Acesso de qualquer outra pessoa, inclusive da família. **Um único dono, em todas as fases**
+  (decisão do Vitor).
 - Gerar os relatórios HTML/MD do Domus a partir do Postgres (o Domus segue gerando os dele).
-- Qualquer coisa do acordo 4trip além do rótulo.
+- Mudar o comportamento do acordo 4trip: ele só muda de rota e de rótulo (§3).
+- Recomendação de investimento ou de produto financeiro. A fase 3 **calcula** (quanto de juros
+  cada contrato economiza se quitado, qual o teto de gasto do mês) para a decisão do Vitor; não
+  recomenda aplicação, crédito novo nem instituição.
 
 ### Personas
 
@@ -142,31 +157,43 @@ essencialidade, fluxo), separação por mês, comparativo mês a mês, worklists
 | **Vitor (dono)**               | abrir o mês, filtrar, comparar meses, ver o que cortar e o que investigar, sem abrir 6 arquivos | tudo da seção nova                                  |
 | **Sessão Domus (operador)**    | carregar o mês no banco com garantia de que bate com o relatório                                | só o ETL, local, papel de escrita próprio           |
 | **Sócio do acordo (terceiro)** | ver o acordo 4trip                                                                              | **só** o acordo; **nada** da seção nova, nem o link |
+| **Demais pessoas da família**  | —                                                                                               | **nenhum** (decisão do Vitor)                       |
 
 ---
 
 ## 3. Navegação e rotas
 
-Suposição a confirmar (S1): a área continua em `/admin/financas`, mas **com duas seções de acesso
-diferentes**, porque um terceiro já tem a atual.
+**Decidido pelo Vitor (20/12):** `/admin/financas` vira **"Dados financeiros"**, e o que existe
+hoje fica numa aba **"Acordo 4trip"**. Como o sócio do acordo já tem a seção `financas` e continua
+precisando do acordo, cada aba é uma **rota com guarda própria**: as abas são links entre rotas,
+não um `?aba=` dentro de um componente que decide o que mostrar.
 
-| Rota                    | Seção (`ADMIN_ACCESS`)   | Conteúdo                                                               |
-| ----------------------- | ------------------------ | ---------------------------------------------------------------------- |
-| `/admin/financas`       | `financas` (como hoje)   | **Acordo 4trip** (abas Notas e Parcelas, sem mudança de comportamento) |
-| `/admin/financas/dados` | **`casa`** (nova) + dono | **Dados financeiros** (tudo deste spec)                                |
+| Rota                           | Quem passa                                         | Conteúdo                                                                         |
+| ------------------------------ | -------------------------------------------------- | -------------------------------------------------------------------------------- |
+| `/admin/financas`              | **dono** (seção `casa` + `CASA_OWNER_EMAIL`, §8.1) | **Dados financeiros**: as visões da fase 1 e, depois, as das fases 2 e 3         |
+| `/admin/financas/acordo-4trip` | seção `financas` (como hoje: dono e sócio)         | **Acordo 4trip**: as abas Notas e Parcelas de hoje, sem mudança de comportamento |
 
-- `ADMIN_SECTIONS`: o rótulo de `financas` passa a ser **"Acordo 4trip"**; entra
-  `{ slug: "casa", label: "Dados financeiros", href: "/admin/financas/dados" }`. O slug
+Ordem de decisão no topo de `/admin/financas`, **antes de qualquer query**:
+
+1. sem sessão → `/admin/login`;
+2. é o dono → renderiza Dados financeiros;
+3. não é o dono mas tem `financas` (o sócio) → `redirect("/admin/financas/acordo-4trip")`, sem
+   tocar no banco da casa e sem revelar que existe outra aba;
+4. nenhum dos dois → 403.
+
+Consequências:
+
+- `ADMIN_SECTIONS`: `financas` passa a ter rótulo **"Acordo 4trip"** e `href`
+  `/admin/financas/acordo-4trip`; entra
+  `{ slug: "casa", label: "Dados financeiros", href: "/admin/financas", sensivel: true }`. O slug
   `financas` **não muda** (senão o `ADMIN_ACCESS` de produção quebra).
-- O cabeçalho de `/admin/financas` ganha a navegação "Acordo 4trip · Dados financeiros", e o link
-  "Dados financeiros" só é renderizado quando o servidor confirmou que o usuário é o dono (§8.1).
-  Para o terceiro, a página é idêntica à de hoje.
+- As abas "Dados financeiros · Acordo 4trip" só aparecem para o dono. O sócio vê a página do
+  acordo como hoje, sem nenhuma aba ou link a mais.
+- Links antigos `/admin/financas?aba=notas|parcelas` redirecionam para
+  `/admin/financas/acordo-4trip?aba=…` (os dois perfis). Os `revalidatePath("/admin/financas")`
+  das Server Actions do acordo passam a apontar para a rota nova.
 - A tela nova não reaproveita nada de `features/financas/` (que é do acordo). Domínio novo em
   `features/casa/`.
-
-Por que rota separada e não aba (`?aba=dados`) na mesma página: a página atual carrega as quatro
-consultas do acordo antes de renderizar; uma aba exigiria duas guardas diferentes no mesmo
-componente, e um erro de condição vaza. Rota própria = guarda própria no topo, 0 query antes.
 
 ---
 
@@ -341,7 +368,7 @@ função pura com teste.
 > da `0002`–`0004`. Papéis sem senha aqui (`alter role ... password` ao aplicar).
 
 ```sql
--- Dados financeiros da casa (fase 1: leitura) do /admin/financas/dados.
+-- Dados financeiros da casa do /admin/financas (fases 1 a 3; na fase 1, só leitura).
 --
 -- Schema próprio `casa_fin`: o projeto é compartilhado com outras apps e este
 -- schema NÃO deve entrar em "Exposed schemas" da API. Migration ADITIVA: não
@@ -374,13 +401,14 @@ grant usage on schema casa_fin to casa_app, casa_etl;
 
 create table if not exists casa_fin.importacao (
   id uuid primary key default gen_random_uuid(),
-  fonte text not null check (fonte in ('domus_sqlite', 'domus_md', 'domus_regras', 'upload')),
+  fonte text not null check (fonte in ('domus_sqlite', 'domus_md', 'domus_regras', 'upload', 'manual')),
   descricao text,
   sha256 text,                           -- do arquivo-fonte (SQLite, .md, PDF)
   iniciada_em timestamptz not null default now(),
   concluida_em timestamptz,
+  -- em_revisao/descartada: upload da fase 2 (parseado, esperando o Vitor confirmar)
   status text not null default 'em_andamento'
-    check (status in ('em_andamento', 'ok', 'falhou', 'simulada')),
+    check (status in ('em_andamento', 'em_revisao', 'ok', 'falhou', 'simulada', 'descartada')),
   resumo jsonb,                          -- contagens e resultado das checagens
   ator text not null                     -- quem rodou (e-mail ou "domus-etl")
 );
@@ -394,9 +422,22 @@ create table if not exists casa_fin.documento (
   competencia date,
   nome_arquivo text not null,
   sha256 text unique,
-  storage_path text,
+  storage_path text,                          -- reservado (Storage); a fase 2 usa documento_arquivo
+  tamanho_bytes int check (tamanho_bytes > 0),
+  -- ciclo do upload (fase 2). Documento só registrado (fase 1, arquivo no Domus) = 'registrado'.
+  status text not null default 'registrado' check (status in
+    ('registrado', 'recebido', 'processando', 'em_revisao', 'importado', 'falhou', 'descartado')),
+  erro text,
+  enviado_por text,
   recebido_em timestamptz not null default now(),
   importacao_id uuid references casa_fin.importacao (id)
+);
+
+-- Bytes do arquivo enviado pelo admin (fase 2). Fica no Postgres, atrás do mesmo
+-- papel e da mesma RLS, em vez de num bucket com service role. Teto de 10 MB.
+create table if not exists casa_fin.documento_arquivo (
+  documento_id uuid primary key references casa_fin.documento (id) on delete cascade,
+  conteudo bytea not null check (octet_length(conteudo) <= 10485760)
 );
 
 -- ---------- cadastros ----------
@@ -631,6 +672,282 @@ create table if not exists casa_fin.insight (
 create unique index if not exists insight_posicao_uq on casa_fin.insight
   (competencia, escopo, coalesce(fatura_id, '00000000-0000-0000-0000-000000000000'::uuid), tipo, ordem);
 
+-- =====================================================================
+-- FASES 2 E 3 — tabelas criadas agora, vazias, para não haver migração
+-- destrutiva depois. Na fase 1 o casa_app só lê (e não há o que ler).
+-- =====================================================================
+
+alter table casa_fin.documento
+  add column if not exists conta_id uuid references casa_fin.conta (id),
+  add column if not exists cartao_conta_id uuid references casa_fin.cartao_conta (id);
+alter table casa_fin.importacao
+  add column if not exists documento_id uuid references casa_fin.documento (id);
+
+-- ---------- fase 2: ingestão pelo admin ----------
+
+-- Resultado do parser, antes de virar dado: o Vitor revisa e confirma. A
+-- promoção para fatura/fatura_item/lancamento é uma função security definer
+-- (migration da fase 2), com o mesmo código de carga do ETL.
+create table if not exists casa_fin.ingestao_linha (
+  id uuid primary key default gen_random_uuid(),
+  importacao_id uuid not null references casa_fin.importacao (id) on delete cascade,
+  alvo text not null check (alvo in ('fatura', 'fatura_item', 'lancamento', 'contracheque', 'contracheque_rubrica')),
+  ordem int not null,
+  dados jsonb not null,                       -- a linha parseada + classificação sugerida
+  problema text,                              -- ex.: "sem regra de categoria", "duplicada"
+  decisao text not null default 'pendente'
+    check (decisao in ('pendente', 'aceita', 'editada', 'descartada')),
+  unique (importacao_id, alvo, ordem)
+);
+
+-- Trilha append-only de toda escrita feita pelo admin (fases 2 e 3), no padrão
+-- de vitor_fin_eventos: o casa_app só terá SELECT/INSERT.
+create table if not exists casa_fin.evento (
+  id uuid primary key default gen_random_uuid(),
+  tabela text not null,
+  registro_id uuid not null,
+  acao text not null,
+  ator_email text not null,                   -- da sessão no servidor, nunca do form
+  antes jsonb,
+  depois jsonb,
+  criado_em timestamptz not null default now()
+);
+create index if not exists evento_criado_idx on casa_fin.evento (criado_em desc);
+
+-- ---------- fase 3: parâmetros e saldos ----------
+
+-- Parâmetros do planejamento: reserva mínima, horizonte da projeção,
+-- tolerâncias da conciliação, antecedência dos avisos.
+create table if not exists casa_fin.parametro (
+  chave text primary key,
+  valor jsonb not null,
+  descricao text,
+  atualizado_em timestamptz not null default now()
+);
+
+-- Saldo de conta numa data (ponto de partida da projeção de caixa).
+create table if not exists casa_fin.conta_saldo (
+  conta_id uuid not null references casa_fin.conta (id),
+  data date not null,
+  saldo numeric(14, 2) not null,
+  fonte text not null check (fonte in ('extrato', 'manual', 'calculado')),
+  documento_id uuid references casa_fin.documento (id),
+  primary key (conta_id, data)
+);
+
+-- ---------- fase 3: dívidas e contratos ----------
+
+-- Um contrato de crédito, ou um compromisso parcelado a pagar ou a receber.
+-- Parcelado de cartão NÃO entra aqui: já é projetado de fatura_parcela_futura
+-- (v_divida junta os dois na migration da fase 3).
+create table if not exists casa_fin.contrato (
+  id uuid primary key default gen_random_uuid(),
+  tipo text not null check (tipo in (
+    'consignado_folha',        -- descontado no contracheque, nunca passa por extrato
+    'emprestimo_pessoal',      -- crédito em conta, parcela debitada/boleto
+    'consignado_conta',
+    'negociacao_cartao',       -- renegociação/acordo de fatura
+    'financiamento_familiar',  -- parcela a parente, sem taxa formal
+    'imposto_parcelado',
+    'acordo',                  -- acordo entre partes (ex.: o acordo 4trip, ver ref_externa)
+    'outro')),
+  direcao text not null default 'pagar' check (direcao in ('pagar', 'receber')),
+  titular_id uuid not null references casa_fin.pessoa (id),
+  instituicao_id uuid references casa_fin.instituicao (id),
+  credor text,                                -- quando não é instituição cadastrada
+  apelido text not null,
+  identificador text,                         -- nº do contrato/ADE, rubrica da folha
+  ref_externa text,                           -- ex.: 'vitor_fin_parcelas' (acordo 4trip)
+  principal numeric(14, 2) check (principal > 0),    -- valor tomado/liberado
+  contratado_em date,
+  primeira_parcela date,
+  n_parcelas smallint check (n_parcelas > 0),
+  valor_parcela numeric(14, 2) check (valor_parcela > 0),
+  taxa_mensal numeric(9, 6) check (taxa_mensal >= 0),  -- 0,011 = 1,10% a.m.
+  cet_anual numeric(9, 6) check (cet_anual >= 0),
+  sistema text check (sistema in ('price', 'sac', 'sem_juros', 'outro')),
+  forma_pagamento text check (forma_pagamento in ('folha', 'debito_conta', 'boleto', 'pix', 'fatura')),
+  conta_id uuid references casa_fin.conta (id),        -- de onde sai a parcela
+  situacao text not null default 'ativo'
+    check (situacao in ('ativo', 'quitado', 'renegociado', 'cancelado')),
+  quitado_em date,
+  substituido_por_id uuid references casa_fin.contrato (id),  -- refinanciamento: trocou de credor/prazo
+  observacao text,
+  fonte text not null,                        -- "contracheque ago/26", "extrato ADE", "Vitor 04/10"
+  documento_id uuid references casa_fin.documento (id),
+  criado_em timestamptz not null default now(),
+  atualizado_em timestamptz not null default now(),
+  check ((situacao = 'quitado') = (quitado_em is not null)),
+  check (instituicao_id is not null or credor is not null)
+);
+
+-- Cronograma: uma linha por parcela, gerada do contrato (price/sac) ou lida do
+-- documento. O status (paga/atrasada) vem da conciliação, não é gravado aqui.
+create table if not exists casa_fin.contrato_parcela (
+  id uuid primary key default gen_random_uuid(),
+  contrato_id uuid not null references casa_fin.contrato (id) on delete cascade,
+  numero smallint not null check (numero > 0),
+  vencimento date not null,
+  valor numeric(14, 2) not null check (valor > 0),
+  amortizacao numeric(14, 2),
+  juros numeric(14, 2),
+  saldo_apos numeric(14, 2),
+  origem text not null default 'calculada' check (origem in ('calculada', 'documento', 'manual')),
+  unique (contrato_id, numero)
+);
+
+-- Saldo devedor informado por uma fonte numa data (extrato do contrato, app do
+-- banco, simulação de quitação do credor). Vence o calculado na simulação.
+create table if not exists casa_fin.contrato_posicao (
+  contrato_id uuid not null references casa_fin.contrato (id) on delete cascade,
+  data date not null,
+  saldo_devedor numeric(14, 2) not null check (saldo_devedor >= 0),
+  valor_quitacao numeric(14, 2) check (valor_quitacao >= 0),  -- cotação de quitação do credor
+  parcelas_restantes smallint,
+  fonte text not null,
+  documento_id uuid references casa_fin.documento (id),
+  primary key (contrato_id, data)
+);
+
+-- Contracheque: o consignado em folha só aparece aqui.
+create table if not exists casa_fin.contracheque (
+  id uuid primary key default gen_random_uuid(),
+  pessoa_id uuid not null references casa_fin.pessoa (id),
+  competencia date not null check (extract(day from competencia) = 1),  -- da folha
+  data_credito date,                          -- competência N cai no início de N+1
+  bruto numeric(14, 2) not null,
+  descontos numeric(14, 2) not null,
+  liquido numeric(14, 2) not null,
+  documento_id uuid references casa_fin.documento (id),
+  importacao_id uuid references casa_fin.importacao (id),
+  unique (pessoa_id, competencia),
+  check (liquido = bruto - descontos)
+);
+
+create table if not exists casa_fin.contracheque_rubrica (
+  id uuid primary key default gen_random_uuid(),
+  contracheque_id uuid not null references casa_fin.contracheque (id) on delete cascade,
+  codigo text not null,
+  descricao text not null,
+  natureza text not null check (natureza in ('provento', 'desconto')),
+  valor numeric(14, 2) not null check (valor >= 0),
+  recorrente boolean not null default true,   -- 13º e férias = false
+  parcela_atual smallint,
+  parcela_total smallint,
+  contrato_id uuid references casa_fin.contrato (id)   -- rubrica de consignado → contrato
+);
+
+-- ---------- fase 3: previsões e conciliação ----------
+
+-- Regra que gera previsões (salário todo dia 1, aluguel todo dia 10...).
+create table if not exists casa_fin.recorrencia (
+  id uuid primary key default gen_random_uuid(),
+  tipo text not null check (tipo in ('receita', 'despesa')),
+  descricao text not null,
+  valor numeric(14, 2) not null check (valor > 0),
+  dia_do_mes smallint not null check (dia_do_mes between 1 and 31),
+  intervalo_meses smallint not null default 1 check (intervalo_meses > 0),
+  inicio date not null,
+  fim date,
+  certeza text not null default 'confirmada' check (certeza in ('confirmada', 'provavel', 'incerta')),
+  categoria_id uuid references casa_fin.categoria (id),
+  conta_id uuid references casa_fin.conta (id),
+  cartao_conta_id uuid references casa_fin.cartao_conta (id),
+  pessoa_id uuid references casa_fin.pessoa (id),
+  ativa boolean not null default true,
+  check (fim is null or fim >= inicio)
+);
+
+-- Lançamento PREVISTO: receita ou despesa futura, avulsa ou gerada por uma
+-- recorrência. Separado do realizado (lancamento/fatura_item); a ligação entre
+-- os dois é a conciliação. O status (pendente/parcial/realizado/atrasado) é
+-- derivado da conciliação, não gravado.
+create table if not exists casa_fin.previsto (
+  id uuid primary key default gen_random_uuid(),
+  tipo text not null check (tipo in ('receita', 'despesa')),
+  descricao text not null,
+  valor numeric(14, 2) not null check (valor > 0),   -- sempre positivo; o tipo dá o sentido
+  data_prevista date not null,
+  certeza text not null default 'confirmada' check (certeza in ('confirmada', 'provavel', 'incerta')),
+  recorrencia_id uuid references casa_fin.recorrencia (id),
+  categoria_id uuid references casa_fin.categoria (id),
+  conta_id uuid references casa_fin.conta (id),
+  cartao_conta_id uuid references casa_fin.cartao_conta (id),
+  pessoa_id uuid references casa_fin.pessoa (id),
+  observacao text,
+  cancelado_em timestamptz,                   -- sem DELETE: cancela-se
+  criado_em timestamptz not null default now()
+);
+create unique index if not exists previsto_recorrencia_uq
+  on casa_fin.previsto (recorrencia_id, data_prevista) where recorrencia_id is not null;
+create index if not exists previsto_data_idx on casa_fin.previsto (data_prevista);
+
+-- Previsto (ou parcela de contrato) × realizado. Aceita parcial e vários-para-um.
+create table if not exists casa_fin.conciliacao (
+  id uuid primary key default gen_random_uuid(),
+  previsto_id uuid references casa_fin.previsto (id),
+  contrato_parcela_id uuid references casa_fin.contrato_parcela (id),
+  lancamento_id uuid references casa_fin.lancamento (id),
+  fatura_item_id uuid references casa_fin.fatura_item (id),
+  contracheque_rubrica_id uuid references casa_fin.contracheque_rubrica (id),
+  valor numeric(14, 2) not null check (valor > 0),
+  modo text not null check (modo in ('automatica', 'manual')),
+  confirmada boolean not null default false,  -- automática só conta depois de confirmada
+  criado_em timestamptz not null default now(),
+  cancelado_em timestamptz,
+  check (num_nonnulls(previsto_id, contrato_parcela_id) = 1),
+  check (num_nonnulls(lancamento_id, fatura_item_id, contracheque_rubrica_id) = 1)
+);
+
+-- Teto de gasto por mês: por categoria OU por faixa de essencialidade.
+create table if not exists casa_fin.orcamento (
+  id uuid primary key default gen_random_uuid(),
+  competencia date not null check (extract(day from competencia) = 1),
+  categoria_id uuid references casa_fin.categoria (id),
+  faixa_essencialidade smallint check (faixa_essencialidade between 0 and 5),
+  teto numeric(14, 2) not null check (teto >= 0),
+  check (num_nonnulls(categoria_id, faixa_essencialidade) = 1)
+);
+create unique index if not exists orcamento_uq on casa_fin.orcamento
+  (competencia, coalesce(categoria_id, '00000000-0000-0000-0000-000000000000'::uuid),
+   coalesce(faixa_essencialidade, -1));
+
+-- Simulação de quitação salva (o Vitor compara ao longo do tempo).
+create table if not exists casa_fin.simulacao_quitacao (
+  id uuid primary key default gen_random_uuid(),
+  data_base date not null,
+  valor_disponivel numeric(14, 2),            -- quanto ele tem para quitar (opcional)
+  parametros jsonb not null,
+  resultado jsonb not null,                   -- por contrato: saldo, juros evitados, parcela liberada
+  criado_em timestamptz not null default now()
+);
+
+-- ---------- fase 3: alertas ----------
+
+create table if not exists casa_fin.alerta_regra (
+  tipo text primary key check (tipo in (
+    'fatura_vencendo', 'limite_alto', 'juros_ou_multa', 'previsto_atrasado',
+    'receita_nao_chegou', 'caixa_negativo_projetado', 'orcamento_estourado',
+    'fora_da_regra_novo', 'contrato_terminando', 'parcela_contrato_vencendo',
+    'worklist_alta', 'fechamento_nao_confere', 'documento_pendente')),
+  ativa boolean not null default true,
+  parametros jsonb not null default '{}'      -- ex.: {"dias_antes": 3}, {"limite_pct": 90}
+);
+
+create table if not exists casa_fin.alerta (
+  id uuid primary key default gen_random_uuid(),
+  tipo text not null references casa_fin.alerta_regra (tipo),
+  severidade text not null check (severidade in ('info', 'atencao', 'urgente')),
+  chave text not null unique,                 -- deduplicação: tipo + alvo + período
+  titulo text not null,
+  corpo text not null,
+  referencia jsonb,                           -- {"tabela": "fatura", "id": "..."}
+  criado_em timestamptz not null default now(),
+  visto_em timestamptz,
+  resolvido_em timestamptz
+);
+create index if not exists alerta_aberto_idx on casa_fin.alerta (criado_em desc) where resolvido_em is null;
+
 -- ---------- views (security_invoker: a RLS das tabelas vale para quem lê) ----------
 
 -- Item de fatura com override aplicado.
@@ -719,7 +1036,12 @@ begin
   foreach t in array array['importacao', 'documento', 'pessoa', 'instituicao', 'conta',
     'cartao_conta', 'cartao', 'categoria', 'competencia_status', 'fatura', 'fatura_item',
     'fatura_resumo_categoria', 'fatura_parcela_futura', 'lancamento', 'regra_categoria',
-    'regra_essencialidade', 'override', 'insight']
+    'regra_essencialidade', 'override', 'insight',
+    -- fases 2 e 3: criadas vazias agora; o casa_app só ganha escrita na migration da fase
+    'documento_arquivo', 'ingestao_linha', 'evento', 'parametro', 'conta_saldo',
+    'contrato', 'contrato_parcela', 'contrato_posicao', 'contracheque', 'contracheque_rubrica',
+    'recorrencia', 'previsto', 'conciliacao', 'orcamento', 'simulacao_quitacao',
+    'alerta_regra', 'alerta']
   loop
     execute format('alter table casa_fin.%I enable row level security', t);
     execute format('alter table casa_fin.%I force row level security', t);
@@ -750,12 +1072,17 @@ Observações sobre o DDL:
 - `force row level security`: nem o dono das tabelas lê sem policy (protege contra um script
   rodando como o dono do schema por engano).
 - `casa_etl` tem DELETE porque a reimportação de uma fatura troca os itens dela (§7.4). O
-  `casa_app` não tem INSERT/UPDATE/DELETE em nada; a fase 2 concede escrita **tabela a tabela**
-  (`override`, `insight`) com trilha, em migration própria.
+  `casa_app` não tem INSERT/UPDATE/DELETE em nada na fase 1; cada fase concede escrita **tabela a
+  tabela** (e coluna a coluna onde couber), com trilha em `evento`, numa migration própria e
+  aditiva (§14).
 - A `v_fechamento` depende de `interno_tipo`, que o ETL deriva com a mesma regra de
   `fechamento.py` (LIKE na categoria). A checagem do §7.4 prova que os dois dão o mesmo número.
-- Fase 2 sem migration destrutiva: `documento.storage_path`, `importacao.fonte = 'upload'`,
-  `insight.origem = 'admin'`, `override` já existem.
+- As tabelas das fases 2 e 3 (bloco "FASES 2 E 3") nascem vazias e com RLS. As views que dependem
+  de regra de negócio ainda em aberto (`v_divida`, `v_projecao_caixa`, `v_previsto_status`) entram
+  na migration da fase 3: `create or replace view` não destrói nada.
+- Validado em Postgres 17 local e descartável: a migration aplica duas vezes seguidas sem erro (35
+  tabelas, todas com RLS), e o teste de resistência do §8.3 passa, inclusive nas tabelas das fases
+  2 e 3.
 
 ### 7.3 Mapeamento SQLite → Postgres
 
@@ -867,39 +1194,64 @@ que aparece no diff da simulação).
 
 ## 8. Segurança
 
-Requisito: **os dados da família só podem ser vistos pelo Vitor.** O terceiro que já acessa
-`/admin/financas` **não pode** ver nada, nem a existência dos números.
+Requisito (confirmado pelo Vitor): **os dados da casa só podem ser vistos pelo Vitor**. Nem o
+sócio do acordo, que já acessa `/admin/financas`, nem ninguém da família. O sócio não pode ver
+nenhum número, nem saber que a área existe. Vale para as três fases.
 
 ### 8.1 Servidor (aplicação)
 
 1. **Seção nova `casa`**, distinta de `financas`. O sócio tem `financas` e continua só com o
-   acordo.
+   acordo, agora em `/admin/financas/acordo-4trip` (§3).
 2. **`*` não concede `casa`.** Muda `canAccess`: seções marcadas `sensivel: true` no catálogo
    exigem listagem explícita. Hoje `*` dá tudo; sem essa mudança, qualquer e-mail com `*` no
    futuro veria a casa.
 3. **Trava de dono**, além da seção: `requireCasaOwner()` = `requireAdmin("casa")` **e**
    `email === CASA_OWNER_EMAIL` (env server-only). Vazar exige errar duas envs diferentes.
    Env vazia = ninguém acessa (nega por padrão).
-4. Chamada **antes de qualquer query**, no topo da page e de todo route handler/Server Action da
-   seção (`requireCasaOwnerApi()` devolvendo 401/403, como `requireAdminApi`).
-5. Conexão **separada**: `features/casa/db.ts` com `CASA_DATABASE_URL` (papel `casa_app`, só
-   SELECT), server-only. O `env-scope.test.ts` passa a falhar se `CASA_*` ou os módulos de
+4. A guarda roda **antes de qualquer query** no topo de `/admin/financas` (na ordem do §3: o
+   sócio é redirecionado para o acordo antes de o banco da casa ser tocado) e em todo route
+   handler e Server Action da área (`requireCasaOwnerApi()`, que devolve 401/403 como o
+   `requireAdminApi`). Isso inclui upload, previsão, contrato, conciliação e alerta das fases 2
+   e 3.
+5. Conexão **separada**: `features/casa/db.ts` com `CASA_DATABASE_URL` (papel `casa_app`),
+   server-only. O `env-scope.test.ts` passa a falhar se `CASA_*` ou os módulos de
    `features/casa/{db,queries}` aparecerem em `"use client"` ou como `NEXT_PUBLIC_`.
 6. `export const dynamic = "force-dynamic"`; nada de `unstable_cache`/`"use cache"` com dado da
    casa; resposta `Cache-Control: private, no-store`. A área já é `noindex` pelo layout do admin.
-7. Filtros validados por zod com whitelist; toda query parametrizada; ids de filtro são uuid
-   validado, nunca nome livre.
-8. Insight renderizado como texto (só negrito, parser próprio); sem `dangerouslySetInnerHTML`.
-9. Sem log de linha de dado. Erro mostra mensagem genérica, como a página atual.
-10. O link "Dados financeiros" no `/admin` e na navegação de `/admin/financas` só aparece para o
-    dono (a decisão é do servidor, a partir de `allowedSections` + trava de dono).
+7. Filtros e forms validados por zod com whitelist; toda query parametrizada; ids são uuid
+   validado. O `ator_email` da trilha vem da sessão, nunca do form.
+8. Insight e alerta renderizados como texto (só negrito, parser próprio); sem
+   `dangerouslySetInnerHTML`.
+9. Sem log de linha de dado nem de conteúdo de documento. Erro mostra mensagem genérica.
+10. As abas e o link "Dados financeiros" só aparecem para o dono; a decisão é do servidor.
+11. **Upload (fase 2):** arquivo de até 4 MB (o limite de corpo de request da Vercel é 4,5 MB),
+    tipo conferido pelo conteúdo (assinatura `%PDF`, CSV/OFX parseável), não pela extensão. Senha
+    de PDF, quando houver, é usada só em memória e **nunca** gravada. O bucket público não é usado:
+    os bytes ficam em `casa_fin.documento_arquivo`, atrás do mesmo papel e da mesma RLS.
+12. **Job de alertas (fase 3):** a rota agendada exige um segredo próprio (`CASA_CRON_SECRET`),
+    não aceita sessão de usuário e só gera e grava alertas, sem devolver dado na resposta.
 
 ### 8.2 Banco (RLS e privilégios)
 
-- Schema `casa_fin` **fora** dos "Exposed schemas" do PostgREST (checar no painel ao aplicar).
+- Schema `casa_fin` **fora** dos "Exposed schemas" do PostgREST (conferir no painel ao aplicar).
 - `anon`, `authenticated` e `PUBLIC` sem USAGE no schema e sem privilégio em nada.
-- `financas_app` (o papel que serve o login do sócio) **sem nenhum privilégio** em `casa_fin`.
-- `casa_app`: só SELECT. `casa_etl`: escrita, uso local, nunca na Vercel.
+- `financas_app` (o papel que serve o login do sócio) **sem nenhum privilégio** em `casa_fin`, em
+  nenhuma fase.
+- `casa_etl`: escrita, uso local, nunca na Vercel.
+- `casa_app` por fase (cada passo é uma migration aditiva, §14):
+
+| Fase | `casa_app` pode                                                                                                                                                                                                                                                                                                         |
+| ---- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 1    | SELECT em tudo, nada mais                                                                                                                                                                                                                                                                                               |
+| 2    | + INSERT em `documento`, `documento_arquivo`, `importacao`, `ingestao_linha`, `evento`; UPDATE só de `documento.status/erro`, `importacao.status/resumo`, `ingestao_linha.decisao/dados`; INSERT/UPDATE em `override`, `insight` (`origem = admin`), `regra_categoria`; EXECUTE em `casa_fin.promover_importacao(uuid)` |
+| 3    | + INSERT/UPDATE em `previsto`, `recorrencia`, `contrato`, `contrato_parcela`, `contrato_posicao`, `contracheque`, `contracheque_rubrica`, `conciliacao`, `orcamento`, `parametro`, `conta_saldo`, `simulacao_quitacao`, `alerta`; UPDATE em `alerta` só das colunas `visto_em` e `resolvido_em`                         |
+
+- **Nunca** UPDATE/DELETE direto do `casa_app` em `fatura`, `fatura_item` e `lancamento`. Dado
+  realizado só entra pela função `promover_importacao` (security definer, `search_path` fixo,
+  dona de um papel sem login), que reaplica as checagens de reconciliação. Correção humana vai
+  para `override`, que não apaga o original.
+- **Nenhum DELETE** para o `casa_app`: cancela-se (`cancelado_em`), como no acordo.
+- `evento` é append-only: só SELECT e INSERT.
 - RLS ligada **e forçada** em todas as tabelas; policies por papel, sem BYPASSRLS; views com
   `security_invoker`.
 
@@ -907,51 +1259,59 @@ Requisito: **os dados da família só podem ser vistos pelo Vitor.** O terceiro 
 
 **Banco** — `supabase/tests/0005_casa_financeiro_resistencia.sql`, no padrão do `0003`: cada caso
 negativo executa a operação e dá `raise exception` se ela passar; só `insufficient_privilege`
-conta como barrado; tudo em `rollback`.
+conta como barrado; tudo em `rollback`. R1–R7 já rodaram contra a migration proposta num
+Postgres 17 local (§7.2).
 
-| #   | Quem            | Tenta                                                                                            | Esperado                              |
-| --- | --------------- | ------------------------------------------------------------------------------------------------ | ------------------------------------- |
-| R1  | `financas_app`  | `select` em `casa_fin.fatura`, `fatura_item`, `lancamento`, `insight`, `v_gasto`, `v_fechamento` | **barrado**                           |
-| R2  | `anon`          | `select` em `casa_fin.fatura` e `v_item`                                                         | **barrado**                           |
-| R3  | `authenticated` | idem                                                                                             | **barrado**                           |
-| R4  | `casa_app`      | `insert`/`update`/`delete` em `fatura_item`, `override`, `insight`                               | **barrado**                           |
-| R5  | `casa_app`      | `select` em todas as views                                                                       | passa                                 |
-| R6  | `casa_etl`      | `select`/`update` em `public.vitor_fin_notas`                                                    | **barrado**                           |
-| R7  | `casa_etl`      | `insert` de lançamento `receita` com valor negativo                                              | **barrado** (check da trava de sinal) |
-| R8  | qualquer papel  | schema `casa_fin` ausente de `pgrst.db_schemas`                                                  | conferido                             |
+| #   | Quem            | Tenta                                                                                                                                                                                                                                     | Esperado                                   |
+| --- | --------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------ |
+| R1  | `financas_app`  | `select` em `fatura`, `fatura_item`, `lancamento`, `insight`, `contrato`, `contrato_posicao`, `contracheque_rubrica`, `previsto`, `conciliacao`, `alerta`, `documento_arquivo`, `simulacao_quitacao`, `v_gasto`, `v_fechamento`, `v_item` | **barrado**                                |
+| R2  | `anon`          | idem                                                                                                                                                                                                                                      | **barrado**                                |
+| R3  | `authenticated` | idem                                                                                                                                                                                                                                      | **barrado**                                |
+| R4  | `casa_app`      | (fase 1) `insert`/`update`/`delete` em `lancamento`, `override`, `previsto`, `alerta`, `insight`                                                                                                                                          | **barrado**                                |
+| R5  | `casa_app`      | `select` nas views                                                                                                                                                                                                                        | passa                                      |
+| R6  | `casa_etl`      | `select`/`update` em `public.vitor_fin_notas`                                                                                                                                                                                             | **barrado**                                |
+| R7  | `casa_etl`      | `insert` de lançamento `receita` com valor negativo                                                                                                                                                                                       | **barrado** (trava de sinal)               |
+| R8  | —               | schema `casa_fin` ausente dos "Exposed schemas"                                                                                                                                                                                           | conferido                                  |
+| R9  | `casa_app`      | (fase 2) `update`/`delete` direto em `fatura_item` e `lancamento`                                                                                                                                                                         | **barrado** (só via função)                |
+| R10 | `casa_app`      | (fase 2) `update`/`delete` em `evento`                                                                                                                                                                                                    | **barrado**                                |
+| R11 | `casa_app`      | (fase 3) `update alerta set titulo = …`; `delete` em `contrato`/`previsto`                                                                                                                                                                | **barrado** (só `visto_em`/`resolvido_em`) |
 
-**Aplicação** — `app/admin/financas/dados/page.test.tsx` e `lib/admin/*.test.ts`, com fake db que
-conta chamadas:
+**Aplicação** — `app/admin/financas/page.test.tsx`, `app/admin/financas/acordo-4trip/page.test.tsx`
+e `lib/admin/*.test.ts`, com fake db que conta chamadas por banco:
 
-| #   | Sessão                                                    | Esperado                                                            |
-| --- | --------------------------------------------------------- | ------------------------------------------------------------------- |
-| A1  | sem sessão                                                | redirect para `/admin/login`, **0 queries**                         |
-| A2  | e-mail com `financas` (o sócio)                           | **403, 0 queries**                                                  |
-| A3  | e-mail com `*`                                            | **403, 0 queries**                                                  |
-| A4  | e-mail com `casa` mas ≠ `CASA_OWNER_EMAIL`                | **403, 0 queries**                                                  |
-| A5  | `CASA_OWNER_EMAIL` vazia, e-mail com `casa`               | **403, 0 queries**                                                  |
-| A6  | dono                                                      | renderiza                                                           |
-| A7  | sócio em `/admin/financas`                                | HTML **não contém** "Dados financeiros" nem `/admin/financas/dados` |
-| A8  | `allowedSections(email, "x:*")`                           | não inclui `casa`                                                   |
-| A9  | query com filtro malicioso (`cat=1 or 1=1`, `de=2026-13`) | parâmetro descartado, query parametrizada                           |
+| #   | Sessão                                                                                     | Esperado                                                                      |
+| --- | ------------------------------------------------------------------------------------------ | ----------------------------------------------------------------------------- |
+| A1  | sem sessão em `/admin/financas`                                                            | redirect para `/admin/login`, **0 queries**                                   |
+| A2  | sócio (só `financas`) em `/admin/financas`                                                 | redirect para `/admin/financas/acordo-4trip`, **0 queries no banco da casa**  |
+| A3  | e-mail com `*`                                                                             | **não** é dono: mesmo tratamento do A2 (ou 403 sem `financas`), **0 queries** |
+| A4  | e-mail com `casa` mas ≠ `CASA_OWNER_EMAIL`                                                 | **403, 0 queries**                                                            |
+| A5  | `CASA_OWNER_EMAIL` vazia, e-mail com `casa`                                                | **403, 0 queries**                                                            |
+| A6  | dono                                                                                       | renderiza Dados financeiros                                                   |
+| A7  | sócio em `/admin/financas/acordo-4trip`                                                    | renderiza o acordo; HTML **não contém** "Dados financeiros"                   |
+| A8  | `allowedSections(email, "x:*")`                                                            | não inclui `casa`                                                             |
+| A9  | filtro malicioso (`cat=1 or 1=1`, `de=2026-13`)                                            | parâmetro descartado, query parametrizada                                     |
+| A10 | sócio chamando as Server Actions/rotas de upload, previsão, contrato, conciliação e alerta | **401/403, 0 escritas**                                                       |
+| A11 | rota do job de alertas sem o segredo, ou com sessão do dono mas sem o segredo              | **401, 0 escritas**                                                           |
+| A12 | upload de arquivo > 4 MB, extensão `.pdf` com conteúdo não-PDF, mesmo arquivo duas vezes   | recusado; o 2º envio devolve "já enviado" (sha256)                            |
 
 ---
 
 ## 9. Plano de implementação (PRs)
 
-Um escopo por PR. Cada PR com `pnpm lint && pnpm typecheck && pnpm test` verde.
+Um escopo por PR. Cada PR com `pnpm lint && pnpm typecheck && pnpm test` verde. Fase 1:
 
-| PR    | Escopo                                                                                                                                                                                                                                | Depende de | Aplicação em produção                                                               |
-| ----- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------- | ----------------------------------------------------------------------------------- |
-| **1** | Este spec                                                                                                                                                                                                                             | —          | —                                                                                   |
-| **2** | Acesso: seção `casa` com `sensivel`, `*` não concede sensível, `requireCasaOwner(Api)`, rótulo "Acordo 4trip", página `/admin/financas/dados` vazia (só a guarda) + testes A1–A8; `CASA_*` no `.env.example` e no `env-scope.test.ts` | 1          | env `CASA_OWNER_EMAIL` + seção `casa` no `ADMIN_ACCESS` (Vitor)                     |
-| **3** | Migration `0005_casa_financeiro.sql` + teste de resistência R1–R8                                                                                                                                                                     | 1          | **SQL à sessão Domus → OK do Vitor**; senhas dos papéis; conferir "Exposed schemas" |
-| **4** | ETL `scripts/casa-etl.ts`: chave de origem, dimensões, faturas, extratos, parsers de `.md` (fixtures sintéticas), `projecao()` em TS, checagens C1–C10, simulação padrão                                                              | 3          | 1ª carga: simulação mostrada ao Vitor, depois `--apply`                             |
-| **5** | UI: `features/casa/` (db, queries, filtros zod), visão Consolidado + Por fatura + filtros, com o design da sessão `design-financeiro`                                                                                                 | 2, 4       | env `CASA_DATABASE_URL` na Vercel                                                   |
-| **6** | Visões Fechamento, Essencialidade, A investigar, Fora da regra, Parcelas futuras                                                                                                                                                      | 5          | —                                                                                   |
-| **7** | Comparativo mês a mês + leitura do mês (insights importados + automáticos)                                                                                                                                                            | 5          | —                                                                                   |
+| PR    | Escopo                                                                                                                                                                                                                                                                                                                                  | Depende de | Aplicação em produção                                                               |
+| ----- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------- | ----------------------------------------------------------------------------------- |
+| **1** | Este spec                                                                                                                                                                                                                                                                                                                               | —          | —                                                                                   |
+| **2** | Acesso e rotas: seção `casa` `sensivel`, `*` não concede sensível, `requireCasaOwner(Api)`; o acordo muda para `/admin/financas/acordo-4trip` com o rótulo "Acordo 4trip" e redirect dos links antigos; `/admin/financas` com a ordem de decisão do §3 e corpo vazio; testes A1–A8; `CASA_*` no `.env.example` e no `env-scope.test.ts` | 1          | env `CASA_OWNER_EMAIL` + seção `casa` no `ADMIN_ACCESS` (Vitor)                     |
+| **3** | Migration `0005_casa_financeiro.sql` (schema das 3 fases, `casa_app` só leitura) + teste de resistência R1–R8                                                                                                                                                                                                                           | 1          | **SQL à sessão Domus → OK do Vitor**; senhas dos papéis; conferir "Exposed schemas" |
+| **4** | ETL `scripts/casa-etl.ts`: chave de origem, dimensões, faturas, extratos, parsers de `.md` (fixtures sintéticas), `projecao()` em TS, checagens C1–C10, simulação padrão                                                                                                                                                                | 3          | 1ª carga: simulação mostrada ao Vitor, depois `--apply`                             |
+| **5** | UI: `features/casa/` (db, queries, filtros zod), visão Consolidado + Por fatura + filtros, com o design da sessão `design-financeiro`                                                                                                                                                                                                   | 2, 4       | env `CASA_DATABASE_URL` na Vercel                                                   |
+| **6** | Visões Fechamento, Essencialidade, A investigar, Fora da regra, Parcelas futuras                                                                                                                                                                                                                                                        | 5          | —                                                                                   |
+| **7** | Comparativo mês a mês + leitura do mês (insights importados + automáticos)                                                                                                                                                                                                                                                              | 5          | —                                                                                   |
 
-PRs 2 e 3 são independentes entre si; 5 só abre depois que 4 provou os números.
+PRs 2 e 3 são independentes entre si; 5 só abre depois que 4 provou os números. Os PRs das
+fases 2 e 3 estão no §14.
 
 **Critério de pronto da fase 1:** para cada mês de ago a nov/2026, a tela mostra os mesmos
 totais do relatório estático correspondente (a pagar, consumo, encargos, limite, parcelado,
@@ -960,42 +1320,263 @@ conferidos pelo ETL (C1–C10) e por inspeção na tela renderizada.
 
 ---
 
-## 10. Suposições adotadas (a confirmar)
+## 10. Suposições e decisões
 
-| #   | Suposição                                                                                                                                                                                                                        |
-| --- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| S1  | A tela nova fica sob `/admin/financas` como **"Dados financeiros"**, em rota própria (`/admin/financas/dados`) com seção própria, e o que existe vira **"Acordo 4trip"**. Aba na mesma página foi descartada por segurança (§3). |
-| S2  | **Só o Vitor** vê os dados da casa (seção `casa` + `CASA_OWNER_EMAIL`).                                                                                                                                                          |
-| S3  | O Domus continua **fonte da verdade** na fase 1; o Postgres é réplica de leitura recarregável.                                                                                                                                   |
-| S4  | Mês sem nota de essencialidade gravada no SQLite aparece como "não calculado" (o ETL não aplica a régua por conta própria).                                                                                                      |
-| S5  | Meses abr–jul entram com `granularidade = resumo` (cabeçalho + categorias aproximadas + parcelas do `.md`), sem itens.                                                                                                           |
-| S6  | O banco é o mesmo projeto Supabase onde estão as `vitor_fin_*`, em schema separado.                                                                                                                                              |
-| S7  | Fase 2 = ingestão mensal pelo admin (upload) e edição de override/insight; schema já preparado.                                                                                                                                  |
+| #   | Situação     | Suposição / decisão                                                                                                                                             |
+| --- | ------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| S1  | **decidido** | `/admin/financas` = "Dados financeiros"; o acordo vira a aba "Acordo 4trip", em rota própria com a guarda de hoje (§3).                                         |
+| S2  | **decidido** | Só o Vitor vê. Nem o sócio nem a família (seção `casa` + `CASA_OWNER_EMAIL`).                                                                                   |
+| S3  | suposição    | Fase 1: o Domus é a fonte da verdade e o Postgres é réplica recarregável. Com o upload (fase 2), o Postgres passa a ser a fonte dos meses enviados por lá (D9). |
+| S4  | suposição    | Mês sem nota de essencialidade gravada no SQLite aparece como "não calculado".                                                                                  |
+| S5  | suposição    | Abr–jul entram com `granularidade = resumo`, sem itens.                                                                                                         |
+| S6  | suposição    | Mesmo projeto Supabase das `vitor_fin_*`, em schema separado.                                                                                                   |
+| S7  | **decidido** | Fase 2 = subir fatura e extrato pelo admin, e o relatório se monta (§12).                                                                                       |
+| S8  | **decidido** | Fase 3 = previsões, dívidas, projeção de caixa, simulação de quitação e alertas (§13). Cálculo para a decisão dele, sem recomendação de produto financeiro.     |
+| S9  | suposição    | Os avisos da fase 3 aparecem **dentro do admin** (selo no `/admin` e lista). Canal externo (WhatsApp, e-mail, push) é dúvida (D13).                             |
 
 ## 11. Dúvidas
 
-| #   | Dúvida                                                                                                                                                                                                                                  | Impacto                                                  |
-| --- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------- |
-| D1  | **Qual projeto Supabase?** A sessão pai citou `hwnpgtdceyixmgriimfw`; o repo documenta o Supabase pessoal do site como `qzczyicspbizosjogmlq` (migrations 0001/0002), que também hospeda outras apps. Onde estão as `vitor_fin_*` hoje? | onde aplicar a 0005; tamanho do "vizinho" no mesmo banco |
-| D2  | Rota própria `/admin/financas/dados` (recomendado) ou outro lugar?                                                                                                                                                                      | PR 2                                                     |
-| D3  | Abr–jul: aceitar só resumo (S5) ou a sessão Domus gera os itens desses meses a partir dos PDFs (parsers já existem)?                                                                                                                    | qualidade do comparativo antes de agosto                 |
-| D4  | Essencialidade de out/nov: esperar o fechamento no Domus (S4) ou o ETL aplicar a régua exportada?                                                                                                                                       | visão 4.4 nesses meses                                   |
-| D5  | Fase 1 inclui algo de dívida fora do cartão (consignado em folha, empréstimos) e contracheques? Hoje fora (§2).                                                                                                                         | schema: tabela de contrato de dívida                     |
-| D6  | A cônjuge vai acessar algum dia? Se sim, com quais visões? (O README do Domus cita isso como gatilho de migração.)                                                                                                                      | modelo de acesso por pessoa                              |
-| D7  | Dezembro: lançamentos parciais já existem no SQLite. Mostrar mês em andamento ou só meses fechados?                                                                                                                                     | `competencia_status`                                     |
-| D8  | `CASA_OWNER_EMAIL`: qual e-mail de login do admin é o do Vitor? (não registrar no repo)                                                                                                                                                 | env                                                      |
+| #   | Dúvida                                                                                                                                                                                                                                                    | Impacto                                               |
+| --- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------- |
+| D1  | **Qual projeto Supabase?** A sessão pai citou `hwnpgtdceyixmgriimfw`; o repo documenta o Supabase pessoal do site como `qzczyicspbizosjogmlq` (migrations 0001/0002), que também hospeda outras apps. Onde estão as `vitor_fin_*` hoje?                   | onde aplicar a 0005                                   |
+| D3  | Abr–jul: aceitar só resumo (S5) ou a sessão Domus gera os itens desses meses a partir dos PDFs?                                                                                                                                                           | comparativo antes de agosto                           |
+| D4  | Essencialidade de out/nov: esperar o fechamento no Domus (S4) ou o ETL aplicar a régua exportada?                                                                                                                                                         | visão 4.4                                             |
+| D7  | Dezembro: mostrar o mês em andamento ou só meses fechados?                                                                                                                                                                                                | `competencia_status`                                  |
+| D8  | `CASA_OWNER_EMAIL`: qual e-mail de login do admin é o do Vitor? (não registrar no repo)                                                                                                                                                                   | env                                                   |
+| D9  | Depois do upload, o Domus para de gerar o pacote, passa a ler do Postgres ou continua em paralelo? Dois caminhos gravando o mesmo mês geram conflito.                                                                                                     | fonte da verdade (§12.4)                              |
+| D10 | **Acordo 4trip como dívida:** nele o Vitor paga ou recebe? Para a projeção ele entra como contrato `acordo` com `direcao` e lê as parcelas de `vitor_fin_*` (só o `casa_app` lê; o `financas_app` continua sem ver a casa).                               | sinal na projeção; grant na migration da fase 3       |
+| D11 | Consignados: os contracheques mostram parcela e prazo, mas não taxa nem CET. Os extratos de ADE de out/26 trazem? Há **mais contratos** do que as rubricas da folha mostram (o número de extratos de ADE sugere que sim)? E os empréstimos fora da folha? | cadastro inicial de `contrato`; precisão da simulação |
+| D12 | Para a simulação de quitação: o Vitor consegue pedir ao credor o **valor de quitação** de cada contrato (ele vence o cálculo)? Quitação parcial (amortizar reduzindo prazo ou parcela) entra?                                                             | `contrato_posicao.valor_quitacao`; tela de simulação  |
+| D13 | "O sistema avisa": basta o aviso dentro do admin, ou também WhatsApp/e-mail? Com que antecedência (fatura vencendo, receita prevista que não chegou)?                                                                                                     | canal e job da fase 3                                 |
+| D14 | Reserva mínima: existe um valor que nunca deve ser considerado "disponível para gastar"?                                                                                                                                                                  | `parametro.reserva_minima`                            |
+| D15 | Previsão de receita: entra pelo **líquido** (salário já sem o consignado) ou pelo bruto? O spec assume o líquido, com o consignado de folha fora do caixa (§13.4).                                                                                        | evita contar o consignado duas vezes                  |
+| D16 | Ordem das fases: ver a recomendação no §14.                                                                                                                                                                                                               | plano                                                 |
 
-### Para desenhar a fase 2 (o que precisa saber)
+D2 (rota), D5 (dívida fora do cartão), D6 (acesso da família) e as perguntas abertas da fase 2
+na primeira versão deste spec foram respondidos pelo Vitor em 20/12 e viraram S1, S2, S7 e S8.
 
-1. **Fonte da verdade depois da fase 2:** o Domus continua gerando o SQLite e o Postgres replica,
-   ou o Postgres vira a fonte e o Domus passa a ler dele? Edição pela tela com o Domus como fonte
-   gera conflito (a próxima carga sobrescreve).
-2. **Onde roda o parsing de PDF:** no admin (função na Vercel, PDF sobe para bucket privado) ou
-   no Domus local (o admin só recebe o JSON classificado)? Fatura tem senha? Extrato da conta-hub
-   continua só em PDF cego?
-3. **Classificação de desconhecidos:** a worklist vira formulário (categoria, pessoa, pista) que
-   grava `override` e, opcionalmente, cria `regra_categoria`?
-4. **Leitura do mês:** continua escrita pelo Domus/Claude, passa a ser escrita no admin, ou
-   gerada por LLM a partir das views (com revisão)?
-5. **Retenção** dos PDFs no Storage e quem mais (se alguém) pode baixar.
-6. **Alertas** (fatura vencendo, limite > 90%, fora da regra novo): só na tela ou notificação?
+---
+
+## 12. Fase 2 — subir fatura e extrato pelo admin
+
+**Objetivo (palavras do Vitor):** subir as faturas e os extratos pelo admin, e o relatório se
+monta. É o que o Domus faz hoje por fora (`parse_*` → `classify` → ingest → relatórios), trazido
+para dentro do site.
+
+### 12.1 Fluxo
+
+```
+[Enviar documento]  tipo (fatura · extrato · contracheque) + conta/cartão + competência (+ senha do PDF, se houver)
+      │ guarda de dono · ≤ 4 MB · conteúdo conferido · sha256 (já enviado? para aqui)
+      ▼
+documento (recebido) + documento_arquivo
+      │ parser da instituição/formato → linhas
+      │ classificação: overrides → regra_categoria → regra_essencialidade (primeira que casa vence)
+      │ pareamento de transferência interna (extrato) · projeção de parcelas (fatura)
+      ▼
+importacao (em_revisao) + ingestao_linha  ← problemas marcados: sem regra, duplicada, fora da regra
+      │ tela de revisão: o Vitor aceita, edita (categoria, pessoa, pista) ou descarta cada linha;
+      │ identificar um estabelecimento pode criar regra_categoria para os próximos meses
+      ▼
+promover_importacao(id)  — security definer, uma transação:
+      reaplica as checagens (Σ itens = total declarado, parcelas ≈ saldo em aberto, trava de sinal)
+      grava fatura/fatura_item/lancamento/contracheque com origem_chave · evento · documento importado
+      ▼
+competencia_status atualizado · alertas e insights automáticos recalculados · relatório pronto
+```
+
+### 12.2 Parsers
+
+- Um parser por **instituição × formato**, portado dos scripts do Domus (`parse_inter.py`,
+  `parse_mp.py`, `extratos/parse.py`, `parse_bb_pdf.py`, `parse_inter_extrato.py`), com as
+  armadilhas já documentadas lá (o total do cartão exclui créditos; antecipação × contratos
+  gêmeos; prefixo de adquirente não é categoria; beneficiário preenchido no Pix no crédito).
+- O Domus usa `pdftotext -layout`, que não existe na Vercel. Proposta: extrair texto com posição
+  via pdf.js (`unpdf`) em TypeScript e reconstruir as colunas. Alternativa: função Python na
+  Vercel reaproveitando os parsers, se o layout não reconstruir bem.
+- **Teste de ouro sem dado no git:** um script local roda cada parser contra os PDFs reais do
+  Domus e compara com o SQLite (mesmas checagens C1–C3 do ETL). No repo, só fixtures sintéticas.
+- Formato novo ou layout que mudou (como já aconteceu com o PDF da conta-hub em set/26): o parser
+  falha alto, o documento vai para `falhou` com o motivo, e nada é gravado.
+
+### 12.3 O que muda na tela
+
+- Botão "Enviar documento" e uma lista de documentos do mês, com o status de cada um.
+- Tela de revisão da importação: totais declarado × lido, linhas com problema primeiro.
+- A worklist "A investigar" ganha formulário (categoria, pessoa, pista) que grava `override` e,
+  se ele quiser, cria a regra.
+- A leitura do mês pode ser escrita no admin (`insight.origem = admin`), ao lado dos insights
+  automáticos.
+
+### 12.4 Fonte da verdade
+
+Com o upload, o mês enviado pelo admin passa a ter o Postgres como fonte. O ETL do Domus não
+sobrescreve importação de `fonte = upload` (a chave `origem_chave` acusa o conflito e a simulação
+para). O que o Domus faz com o pacote estático depois disso é a dúvida D9.
+
+---
+
+## 13. Fase 3 — previsões, dívidas, projeção de caixa, quitação e alertas
+
+**Objetivo (palavras do Vitor, resumidas):** lançar previsões de recebimento e de gasto e ter
+ajuda para controlar o dinheiro futuro: o que pode e o que não pode gastar, controle das dívidas
+e ideias de como pagá-las, inclusive **qual consignado quitar primeiro**. Os dados ficam salvos,
+ele vê no sistema, e o sistema avisa.
+
+### 13.1 Previsto × realizado
+
+- **Previsto** (`previsto`) é a intenção: receita ou despesa futura, com data, valor, certeza
+  (`confirmada · provavel · incerta`), conta ou cartão e categoria. Pode ser avulso ("recebimento
+  de um projeto em março") ou gerado por uma **recorrência** (`recorrencia`: salário todo dia N,
+  aluguel, escola), que materializa as ocorrências até o horizonte da projeção, sem duplicar
+  (`unique (recorrencia_id, data_prevista)`).
+- **Realizado** continua sendo `lancamento`, `fatura_item` e `contracheque_rubrica`. Previsto e
+  realizado nunca se misturam numa tabela só.
+- **Conciliação** (`conciliacao`) liga um previsto (ou uma parcela de contrato) a um ou mais
+  realizados, com valor, o que permite pagamento parcial e vários-para-um.
+  - Sugestão automática: mesmo sentido, valor dentro da tolerância (padrão: o maior entre 1% e
+    R$ 5), data a até ±5 dias, mesma conta quando informada, **candidato único**. Fica
+    `confirmada = false` até o Vitor confirmar; sem candidato único, não sugere.
+  - Consignado em folha concilia com a rubrica do contracheque pelo `contrato_id`.
+- Status do previsto, derivado: `pendente · parcial · realizado · atrasado` (data passou sem
+  conciliação) `· cancelado`.
+- Visão **Previsto × realizado** por mês: o previsto, o realizado, a diferença e a lista do que
+  não chegou ou não foi pago.
+
+### 13.2 Dívidas
+
+Cadastro em `contrato`, um por contrato: tipo (consignado em folha, empréstimo pessoal,
+consignado em conta, negociação de cartão, financiamento familiar, imposto parcelado, acordo),
+credor, principal, data, nº de parcelas, valor da parcela, taxa mensal, CET, sistema
+(Price/SAC/sem juros), forma de pagamento, situação e o contrato que o substituiu em caso de
+refinanciamento. O cronograma fica em `contrato_parcela`; o saldo devedor informado por uma
+fonte, em `contrato_posicao`.
+
+- **Parcelado de cartão** não vira contrato: já sai das faturas (`fatura_parcela_futura`). A view
+  `v_divida` junta os dois, e o acordo 4trip entra pela `ref_externa` (D10).
+- Visão **Dívidas**: total devido (nominal e a valor presente), parcela mensal somada por forma
+  de pagamento (a da folha separada da que sai do caixa), data de fim de cada contrato, gráfico
+  de quando cada parcela acaba e quanto a casa respira a cada término ("em mês tal, libera R$ X
+  por mês").
+- **Carga inicial** pelo ETL a partir do Domus (contracheques, extratos de ADE, overrides). A
+  partir daí, o cadastro e o upload de contracheque mantêm tudo em dia. Os números ficam no
+  banco, nunca no repo.
+
+### 13.3 Simulação de quitação antecipada
+
+É **cálculo para a decisão do Vitor**: não recomenda produto, investimento nem crédito novo.
+
+Para cada contrato ativo, na data-base:
+
+| Grandeza                   | Como                                                                                                                                  |
+| -------------------------- | ------------------------------------------------------------------------------------------------------------------------------------- |
+| Parcelas restantes `n`     | do cronograma, conciliado com o que já foi pago                                                                                       |
+| Nominal restante           | `n × parcela`                                                                                                                         |
+| Saldo de quitação estimado | valor presente das parcelas restantes à taxa do contrato: `PMT × (1 − (1+i)^−n) / i` (Price); no SAC, soma das amortizações restantes |
+| Saldo de quitação usado    | **a cotação do credor** (`contrato_posicao.valor_quitacao`), se houver e for recente; senão, o estimado, marcado como estimativa      |
+| **Juros evitados**         | `nominal restante − saldo de quitação`                                                                                                |
+| Juros evitados por R$ 1    | `juros evitados ÷ saldo de quitação`                                                                                                  |
+| Alívio mensal              | a parcela que deixa de sair (e, no consignado em folha, a margem que volta)                                                           |
+| Meses de alívio por R$ 1   | `parcela ÷ saldo de quitação`                                                                                                         |
+
+- Taxa usada: o **CET** quando cadastrado (inclui IOF e seguro), senão a taxa mensal. Sem
+  nenhuma das duas, a taxa implícita é calculada de principal, parcela e prazo (TIR por Newton) e
+  marcada como inferida. Contrato sem juros (financiamento familiar) tem juros evitados zero e só
+  aparece pelo alívio mensal.
+- **Comparativo lado a lado**, com duas ordenações que ele escolhe:
+  - **maior taxa primeiro**: a que mais reduz juros por real usado;
+  - **maior alívio mensal por real**: a que mais libera caixa por mês.
+    As duas coincidem quando a taxa domina e divergem quando um contrato curto e barato libera
+    muita parcela. A tela mostra as duas, sem escolher por ele.
+- Com um **valor disponível** informado, a simulação distribui o valor pela ordenação escolhida
+  (quita inteiro enquanto cabe e mostra o que sobra) e mostra o efeito em juros totais, na parcela
+  mensal e na data em que a última dívida acaba.
+- A redução proporcional de juros na liquidação antecipada é garantida pelo CDC (art. 52, §2º),
+  e o desconto é calculado pela taxa do contrato. Mesmo assim, a cotação do credor é o número que
+  vale. A tela diz isso.
+- Simulação salva em `simulacao_quitacao` (data-base, parâmetros, resultado) para comparar ao longo
+  do tempo.
+- Cálculo em funções puras de TypeScript, com teste de propriedade: o saldo Price com `i = 0` é
+  `n × PMT`; os juros evitados nunca são negativos; o valor presente decresce com a taxa.
+
+### 13.4 Projeção de caixa ("quanto posso gastar")
+
+Mês a mês, do mês corrente até o horizonte (`parametro.horizonte_meses`, padrão 12):
+
+```
+saldo_inicial(m)      = saldo final projetado de m−1   (m0: último conta_saldo de cada conta ativa)
++ entradas(m)         = previsto receita pendente em m   (cenário conservador: só 'confirmada';
+                                                          cenário base: + 'provavel')
+− compromissos(m)     = previsto despesa pendente em m
+                      + parcelas de contrato a pagar em m, EXCETO forma_pagamento = 'folha'
+                      + fatura com vencimento em m ainda não paga
+                      + parcelas de cartão já contratadas que vencem na fatura de m (fatura_parcela_futura)
+                      + orçamento de consumo recorrente que vai para o cartão (se cadastrado)
+= saldo_final(m)
+disponível_para_gastar(m) = saldo_final(m) − reserva_minima
+```
+
+- **Consignado em folha fica fora do caixa**, porque o salário previsto é o líquido (D15): o
+  desconto já aconteceu antes de o dinheiro existir. Ele aparece na visão Dívidas, não duas vezes.
+- O gasto novo no cartão no mês `m` só sai do caixa no vencimento (`m+1`). A tela mostra os dois
+  números: o teto de gasto em conta no mês e o teto de compra no cartão no mês (que pesa no mês
+  seguinte).
+- **"Pode / não pode":** `disponível_para_gastar` por mês, com semáforo; e os orçamentos
+  (`orcamento`, por categoria ou por faixa de essencialidade, ex.: teto para conforto + supérfluo)
+  comparados ao realizado do mês corrente.
+- **Ideias para pagar as dívidas**, como cálculo e não como conselho: quanto o cortável do mês
+  (faixas 1 + 2 da essencialidade) cobriria de cada contrato; em que mês a projeção abre folga
+  suficiente para quitar o contrato X; o efeito de antecipar a quitação na projeção.
+- As views `v_projecao_caixa`, `v_divida` e `v_previsto_status` entram na migration da fase 3.
+
+### 13.5 Alertas
+
+Geração em TypeScript, determinística, sobre as views. Roda (a) depois de cada importação ou
+edição e (b) num agendamento diário (Vercel Schedules, rota com `CASA_CRON_SECRET`). Cada alerta
+tem `chave` de deduplicação (tipo + alvo + período), então rodar de novo não repete aviso.
+
+| Tipo                        | Quando                                                            |
+| --------------------------- | ----------------------------------------------------------------- |
+| `fatura_vencendo`           | fatura não paga a N dias do vencimento (padrão 3)                 |
+| `parcela_contrato_vencendo` | parcela de contrato fora da folha a N dias                        |
+| `previsto_atrasado`         | despesa prevista com data passada e sem conciliação               |
+| `receita_nao_chegou`        | receita prevista confirmada sem conciliação X dias depois da data |
+| `caixa_negativo_projetado`  | `saldo_final(m) < reserva_minima` em algum mês do horizonte       |
+| `orcamento_estourado`       | realizado do mês passou o teto (aviso a 80% e a 100%)             |
+| `limite_alto`               | limite do cartão acima de X% (padrão 90%)                         |
+| `juros_ou_multa`            | fatura ou extrato com juros, multa ou mora                        |
+| `fora_da_regra_novo`        | compra nova no cartão errado                                      |
+| `contrato_terminando`       | contrato na última parcela: "libera R$ X/mês a partir de…"        |
+| `worklist_alta`             | a investigar acima de X% do consumo                               |
+| `fechamento_nao_confere`    | `v_fechamento.confere = false`                                    |
+| `documento_pendente`        | documento esperado do mês não chegou (checklist mensal)           |
+
+Exibição: um selo com o nº de alertas abertos no `/admin` (só para o dono) e uma lista em
+`/admin/financas`, com "visto" e "resolvido". O canal externo é a dúvida D13.
+
+---
+
+## 14. Fases, ordem e migrations
+
+| Fase | PRs (cada um com escopo único)                                                                                                                                                                                                      | Migration (sempre aditiva)                                                                                                          |
+| ---- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------- |
+| 1    | §9 (PRs 2 a 7)                                                                                                                                                                                                                      | `0005`: schema das três fases, RLS, `casa_app` só leitura                                                                           |
+| 2    | (a) upload + `documento_arquivo` + lista de documentos; (b) parsers de fatura com teste de ouro; (c) parsers de extrato + pareamento; (d) revisão + `promover_importacao`; (e) worklist editável + regras + leitura do mês no admin | `0006`: grants da fase 2 e a função `promover_importacao`                                                                           |
+| 3    | (a) contratos + carga inicial das dívidas + visão Dívidas; (b) simulação de quitação; (c) previsões + recorrências + conciliação; (d) projeção de caixa + orçamentos; (e) alertas + job                                             | `0007`: grants da fase 3, views `v_divida`, `v_projecao_caixa`, `v_previsto_status`; grant de leitura do acordo ao `casa_app` (D10) |
+
+**Recomendação de ordem (D16): começar a fase 3 pelas dívidas, antes do upload.** Ou seja:
+fase 1 → **3(a) dívidas e 3(b) simulação de quitação** → fase 2 (upload) → 3(c)–(e) (previsões,
+projeção, alertas). Motivos:
+
+- É a dor que ele descreveu (muitos consignados, qual quitar primeiro) e a decisão de maior valor
+  em dinheiro: o juro de um consignado longo pesa mais que qualquer categoria do mês.
+- São poucos contratos e quase não mudam. A carga sai pelo ETL a partir do que o Domus já tem
+  (contracheques, extratos de ADE), sem parser novo.
+- O upload é a parte mais arriscada (portar cinco parsers, reconstruir texto de PDF fora do
+  `pdftotext`) e substitui um processo que já funciona, pelo ETL mensal. Ele pode vir depois sem
+  bloquear nada.
+- Previsões, projeção e alertas ficam **depois** do upload porque precisam de realizado em dia
+  para conciliar e avisar; com a carga mensal do ETL, "a receita prevista não chegou" seria
+  avisado com semanas de atraso.
+
+Se o Vitor preferir a ordem dele (upload primeiro), o schema não muda: só a sequência dos PRs.
