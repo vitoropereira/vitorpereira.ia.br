@@ -229,9 +229,9 @@ create table if not exists casa_fin.lancamento (
   essencialidade smallint check (essencialidade between 0 and 5),
   essencialidade_motivo text,
   importacao_id uuid not null references casa_fin.importacao (id),
-  -- trava de sinal
+  -- trava de sinal: receita nunca sai. Despesa pode entrar positiva (estorno,
+  -- rateio recebido), que o fechamento soma na despesa e abate do déficit.
   check (not (fluxo = 'receita' and valor < 0)),
-  check (not (fluxo = 'despesa' and valor > 0)),
   check ((fluxo = 'interno') = (interno_tipo is not null))
 );
 create index if not exists lancamento_comp_idx on casa_fin.lancamento (competencia, conta_id);

@@ -118,6 +118,11 @@ describe("migration 0005_casa_financeiro", () => {
       expect(aceitos).toContain(t);
   });
 
+  it("trava de sinal: barra receita negativa e aceita despesa positiva (estorno)", () => {
+    expect(sql).toContain("check (not (fluxo = 'receita' and valor < 0))");
+    expect(sql).not.toContain("fluxo = 'despesa' and valor > 0");
+  });
+
   it("o teste de resistência termina em rollback", () => {
     expect(resistencia.trim().endsWith("rollback;")).toBe(true);
   });
