@@ -70,7 +70,9 @@ export function Parcelas({
 
       <p className="text-muted-foreground text-xs">
         Cada pagamento completa a parcela mais antiga em aberto; o que sobra
-        passa para a próxima. A parcela só fica PAGA com o valor inteiro.
+        passa para a próxima. O acordo é diferente: só paga parcelas inteiras,
+        então pula a que já começou a ser paga. A parcela só fica PAGA com o
+        valor inteiro.
       </p>
       {r.sobra > 0 && (
         <p role="alert" className="text-destructive text-sm">
