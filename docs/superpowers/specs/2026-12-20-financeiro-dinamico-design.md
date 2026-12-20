@@ -730,7 +730,8 @@ create table if not exists casa_fin.parametro (
 );
 insert into casa_fin.parametro (chave, valor, descricao) values
   ('reserva_minima', '0', 'R$ que nunca conta como disponível para gastar (decisão: começa em 0)'),
-  ('horizonte_meses', '12', 'meses da projeção de caixa'),
+  ('horizonte_meses', '6', 'meses da projeção de caixa (tela de Previsões: 6, a partir do mês seguinte ao último carregado)'),
+  ('guardar_por_mes', '0', 'R$ por mês que a tela "Quanto posso gastar" separa antes do livre (editável na tela)'),
   ('conciliacao', '{"tolerancia_pct": 0.01, "tolerancia_min": 5, "janela_dias": 5}', 'sugestão automática previsto × realizado')
 on conflict (chave) do nothing;
 
@@ -849,12 +850,15 @@ create table if not exists casa_fin.contracheque_rubrica (
 -- ---------- fase 2: previsões e conciliação ----------
 
 -- Regra que gera previsões (salário todo dia 1, aluguel todo dia 10...).
+-- O form "Lançar previsão" grava aqui: uma vez = inicio e fim no mesmo mês;
+-- todo mês = fim null; por N meses = fim no N-ésimo mês. "Confirmada" = certeza
+-- 'confirmada'; não confirmada = 'provavel'. Remover = ativa false (sem DELETE).
 create table if not exists casa_fin.recorrencia (
   id uuid primary key default gen_random_uuid(),
   tipo text not null check (tipo in ('receita', 'despesa')),
   descricao text not null,
   valor numeric(14, 2) not null check (valor > 0),
-  dia_do_mes smallint not null check (dia_do_mes between 1 and 31),
+  dia_do_mes smallint check (dia_do_mes between 1 and 31),   -- null = no mês, sem dia certo (o form da tela só pede o mês)
   intervalo_meses smallint not null default 1 check (intervalo_meses > 0),
   inicio date not null,
   fim date,
@@ -940,10 +944,36 @@ create table if not exists casa_fin.alerta_regra (
     'fatura_vencendo', 'limite_alto', 'juros_ou_multa', 'previsto_atrasado',
     'receita_nao_chegou', 'caixa_negativo_projetado', 'orcamento_estourado',
     'fora_da_regra_novo', 'contrato_terminando', 'parcela_contrato_vencendo',
-    'worklist_alta', 'fechamento_nao_confere', 'documento_pendente')),
+    'worklist_alta', 'fechamento_nao_confere', 'documento_pendente',
+    -- tela de Previsões (fase 2)
+    'contas_acima_receita', 'meses_apertados', 'receita_nao_confirmada',
+    'parcelas_acima_pct_receita')),
   ativa boolean not null default true,
   parametros jsonb not null default '{}'      -- ex.: {"dias_antes": 3}, {"limite_pct": 90}
 );
+
+-- Toda regra nasce ativa; `alerta.tipo` referencia esta tabela, então o tipo
+-- precisa existir aqui antes do primeiro alerta. Os quatro últimos são os da
+-- tela de Previsões, calculados na leitura sobre a projeção.
+insert into casa_fin.alerta_regra (tipo, parametros) values
+  ('fatura_vencendo', '{"dias_antes": 3}'),
+  ('limite_alto', '{"limite_pct": 90}'),
+  ('juros_ou_multa', '{}'),
+  ('previsto_atrasado', '{}'),
+  ('receita_nao_chegou', '{"dias_depois": 5}'),
+  ('caixa_negativo_projetado', '{}'),
+  ('orcamento_estourado', '{"avisos_pct": [80, 100]}'),
+  ('fora_da_regra_novo', '{}'),
+  ('contrato_terminando', '{}'),
+  ('parcela_contrato_vencendo', '{"dias_antes": 3}'),
+  ('worklist_alta', '{"limite_pct": 10}'),
+  ('fechamento_nao_confere', '{}'),
+  ('documento_pendente', '{}'),
+  ('contas_acima_receita', '{}'),
+  ('meses_apertados', '{}'),
+  ('receita_nao_confirmada', '{}'),
+  ('parcelas_acima_pct_receita', '{"limite_pct": 10}')
+on conflict (tipo) do nothing;
 
 create table if not exists casa_fin.alerta (
   id uuid primary key default gen_random_uuid(),
@@ -1431,7 +1461,7 @@ O acordo 4trip não entra em nada desta fase (S12).
 
 ### 12.2 Projeção de caixa ("quanto posso gastar")
 
-Mês a mês, do mês corrente até o horizonte (`parametro.horizonte_meses`, padrão 12):
+Mês a mês, do mês corrente até o horizonte (`parametro.horizonte_meses`, padrão 6, como na tela de Previsões):
 
 ```
 saldo_inicial(m)      = saldo final projetado de m−1   (m0: último conta_saldo de cada conta ativa)
@@ -1444,7 +1474,7 @@ saldo_inicial(m)      = saldo final projetado de m−1   (m0: último conta_sald
                       + parcelas de cartão já contratadas que vencem na fatura de m (fatura_parcela_futura)
                       + orçamento de consumo recorrente que vai para o cartão (se cadastrado)
 = saldo_final(m)
-disponível_para_gastar(m) = saldo_final(m) − reserva_minima        (reserva_minima começa em 0)
+disponível_para_gastar(m) = saldo_final(m) − reserva_minima − guardar_por_mes   (os dois começam em 0)
 ```
 
 - **Consignado em folha fica fora do caixa**, porque o salário previsto é o líquido (S11): o
@@ -1458,6 +1488,12 @@ disponível_para_gastar(m) = saldo_final(m) − reserva_minima        (reserva_m
 - O gasto variável do cartão no futuro (mercado, combustível) entra como previsão; a sugestão
   pela média dos últimos meses é a dúvida D20.
 - As views `v_projecao_caixa` e `v_previsto_status` entram na migration da fase 2 (`0006`).
+- **Tela de Previsões (design do PR #118):** o form "Lançar previsão" grava em `recorrencia`
+  (uma vez = início e fim no mesmo mês; todo mês = `fim` nulo; por N meses = `fim` no N-ésimo mês;
+  dia opcional). "Confirmada" vira `certeza = 'confirmada'` e "não confirmada" vira `'provavel'`.
+  "Remover" é `ativa = false`. O **gasto de costume** é a média de `fatura_item` com `valor > 0`
+  e sem parcela (`parcela_total` nulo) dos 3 últimos meses carregados, calculada na view da `0006`.
+  O "guardar por mês" é o `parametro.guardar_por_mes`, editável pelo dono na fase 2.
 
 ### 12.3 Alertas
 
@@ -1465,21 +1501,25 @@ Geração em TypeScript, determinística, sobre as views. Roda (a) depois de cad
 edição e (b) num agendamento diário (Vercel Schedules, rota com `CASA_CRON_SECRET`). Cada alerta
 tem `chave` de deduplicação (tipo + alvo + período), então rodar de novo não repete aviso.
 
-| Tipo                        | Quando                                                              |
-| --------------------------- | ------------------------------------------------------------------- |
-| `fatura_vencendo`           | fatura não paga a N dias do vencimento (padrão 3)                   |
-| `parcela_contrato_vencendo` | (fase 4) parcela de contrato fora da folha a N dias                 |
-| `previsto_atrasado`         | despesa prevista com data passada e sem conciliação                 |
-| `receita_nao_chegou`        | receita prevista confirmada sem conciliação X dias depois da data   |
-| `caixa_negativo_projetado`  | `saldo_final(m) < reserva_minima` em algum mês do horizonte         |
-| `orcamento_estourado`       | realizado do mês passou o teto (aviso a 80% e a 100%)               |
-| `limite_alto`               | limite do cartão acima de X% (padrão 90%)                           |
-| `juros_ou_multa`            | fatura ou extrato com juros, multa ou mora                          |
-| `fora_da_regra_novo`        | compra nova no cartão errado                                        |
-| `contrato_terminando`       | (fase 4) contrato na última parcela: "libera R$ X/mês a partir de…" |
-| `worklist_alta`             | a investigar acima de X% do consumo                                 |
-| `fechamento_nao_confere`    | `v_fechamento.confere = false`                                      |
-| `documento_pendente`        | documento esperado do mês não chegou (checklist mensal)             |
+| Tipo                         | Quando                                                              |
+| ---------------------------- | ------------------------------------------------------------------- |
+| `fatura_vencendo`            | fatura não paga a N dias do vencimento (padrão 3)                   |
+| `parcela_contrato_vencendo`  | (fase 4) parcela de contrato fora da folha a N dias                 |
+| `previsto_atrasado`          | despesa prevista com data passada e sem conciliação                 |
+| `receita_nao_chegou`         | receita prevista confirmada sem conciliação X dias depois da data   |
+| `caixa_negativo_projetado`   | `saldo_final(m) < reserva_minima` em algum mês do horizonte         |
+| `orcamento_estourado`        | realizado do mês passou o teto (aviso a 80% e a 100%)               |
+| `limite_alto`                | limite do cartão acima de X% (padrão 90%)                           |
+| `juros_ou_multa`             | fatura ou extrato com juros, multa ou mora                          |
+| `fora_da_regra_novo`         | compra nova no cartão errado                                        |
+| `contrato_terminando`        | (fase 4) contrato na última parcela: "libera R$ X/mês a partir de…" |
+| `worklist_alta`              | a investigar acima de X% do consumo                                 |
+| `fechamento_nao_confere`     | `v_fechamento.confere = false`                                      |
+| `documento_pendente`         | documento esperado do mês não chegou (checklist mensal)             |
+| `contas_acima_receita`       | contas previstas + parcelas passam da receita prevista no mês       |
+| `meses_apertados`            | livre abaixo do gasto de costume (um alerta só, com o pior mês)     |
+| `receita_nao_confirmada`     | mês que depende de receita não confirmada (mostra o livre sem ela)  |
+| `parcelas_acima_pct_receita` | parcelas de cartão acima de 10% da receita prevista do mês          |
 
 Exibição: um selo com o nº de alertas abertos no `/admin` (só para o dono) e uma lista em
 `/admin/financas`, com "visto" e "resolvido". Só no admin, por enquanto (S9).
@@ -1622,12 +1662,12 @@ Para cada contrato ativo, na data-base:
 
 ## 15. Migrations por fase (sempre aditivas)
 
-| Migration | Fase | Conteúdo                                                                                                                                      |
-| --------- | ---- | --------------------------------------------------------------------------------------------------------------------------------------------- |
-| `0005`    | 1    | schema de **todas** as fases, RLS forçada, `casa_app` só leitura, `casa_etl`, seed dos parâmetros (`reserva_minima = 0`, horizonte 12)        |
-| `0006`    | 2    | grants da fase 2 (previsões, recorrências, conciliação, orçamento, parâmetros, saldo, alertas); views `v_projecao_caixa`, `v_previsto_status` |
-| `0007`    | 3    | grants da fase 3; função `promover_importacao` (security definer)                                                                             |
-| `0008`    | 4    | grants da fase 4; view `v_divida`                                                                                                             |
+| Migration | Fase | Conteúdo                                                                                                                                                                            |
+| --------- | ---- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `0005`    | 1    | schema de **todas** as fases, RLS forçada, `casa_app` só leitura, `casa_etl`, seed dos parâmetros (`reserva_minima = 0`, `guardar_por_mes = 0`, horizonte 6) e das regras de alerta |
+| `0006`    | 2    | grants da fase 2 (previsões, recorrências, conciliação, orçamento, parâmetros, saldo, alertas); views `v_projecao_caixa`, `v_previsto_status`                                       |
+| `0007`    | 3    | grants da fase 3; função `promover_importacao` (security definer)                                                                                                                   |
+| `0008`    | 4    | grants da fase 4; view `v_divida`                                                                                                                                                   |
 
 Nenhuma delas apaga ou altera coluna existente: as tabelas já nascem na `0005`, e o que muda
 depois é permissão, view e função.
