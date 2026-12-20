@@ -1369,7 +1369,7 @@ na tela renderizada. O Domus continua gerando em paralelo até isso valer (S3).
 | --- | ------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | S1  | **decidido** | `/admin/financas` = "Dados financeiros"; o acordo vira a aba "Acordo 4trip", em rota própria com a guarda de hoje (§3).                                                         |
 | S2  | **decidido** | Só o Vitor vê. Nem o sócio nem a família (seção `casa` + `CASA_OWNER_EMAIL`, que só existe na env).                                                                             |
-| S3  | **decidido** | O Domus continua gerando em paralelo até o site provar que bate. Até lá, o Domus é a referência e o ETL é a carga.                                                         |
+| S3  | **decidido** | O Domus continua gerando em paralelo até o site provar que bate. Até lá, o Domus é a referência e o ETL é a carga.                                                              |
 | S4  | **decidido** | Essencialidade de out/nov: esperar o fechamento no Domus. Até lá, "não calculada".                                                                                              |
 | S5  | **decidido** | Abr–jul: a sessão Domus gera os itens a partir dos PDFs, e o ETL os carrega como `granularidade = itens`. O parser de `.md` fica só como fallback.                              |
 | S6  | **decidido** | Projeto Supabase `hwnpgtdceyixmgriimfw`, schema `casa_fin` separado.                                                                                                            |
