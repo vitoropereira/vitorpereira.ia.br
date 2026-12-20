@@ -144,6 +144,29 @@
         font-size: 12px;
         color: var(--muted-foreground);
       }
+      .side .embreve {
+        display: block;
+        padding: 6px 10px 6px 22px;
+        color: var(--muted-foreground);
+        cursor: not-allowed;
+      }
+      .side .embreve i {
+        font-style: normal;
+        font-size: 11px;
+        border: 1px solid var(--border);
+        border-radius: 999px;
+        padding: 0 6px;
+        margin-left: 4px;
+        white-space: nowrap;
+      }
+      /* Acordo 4trip não usa mês nem filtros: some tudo que não se aplica. */
+      .main[data-vista="acordo"]
+        :is(.meses, .mesnav, .filtros, .filtros-toggle) {
+        display: none !important;
+      }
+      .abas button[data-k="acordo"] {
+        margin-left: auto;
+      }
       .side .sub a {
         padding-left: 22px;
       }
@@ -262,6 +285,7 @@
       }
       .seg {
         display: inline-flex;
+        align-self: flex-start;
         border: 1px solid var(--border);
         border-radius: 6px;
         overflow: hidden;
@@ -942,7 +966,19 @@
           <div class="grupo">Finanças</div>
           <div class="sub">
             <a href="#" aria-current="page">Dados financeiros</a>
-            <a href="#" id="linkAcordo">Acordo 4trip</a>
+            <!-- Lugar reservado para as próximas fases; sem link até existirem. -->
+            <span
+              class="embreve"
+              aria-disabled="true"
+              title="Fase 2: subir faturas e extratos pelo admin"
+              >Importar arquivos<i>em breve</i></span
+            >
+            <span
+              class="embreve"
+              aria-disabled="true"
+              title="Fase 3: recebimentos futuros, dívidas e consignados, quanto posso gastar, alertas"
+              >Previsões &amp; dívidas<i>em breve</i></span
+            >
           </div>
         </nav>
         <div class="rodape">
@@ -1205,6 +1241,7 @@
         ["regra", "Fora da regra"],
         ["parcelas", "Parcelas futuras"],
         ["mensal", "Mês a mês"],
+        ["acordo", "Acordo 4trip"],
       ];
       const TODAS_FAIXAS = FAIXAS.map((f) => String(f.k));
       const EST = {
@@ -1927,11 +1964,15 @@
         </div>`;
       };
 
+      // Esqueleto: o conteúdo é o /admin/financas de hoje, sem mudança.
       V.acordo = () => `
-        <div class="painel">
-          <h2>Acordo 4trip</h2>
-          <p class="sub">A página que hoje é /admin/financas muda de nome e passa a morar no grupo Finanças. Conteúdo e abas (Notas, Parcelas) seguem iguais — não fazem parte deste protótipo.</p>
-          <button class="btn" data-acao="voltar">Voltar para Dados financeiros</button>
+        <div class="pilha">
+          <div class="seg" role="group" aria-label="Acordo 4trip"><button aria-pressed="true">Notas</button><button aria-pressed="false">Parcelas</button></div>
+          <div class="painel">
+            <h2>Acordo 4trip</h2>
+            <p class="sub">O que hoje é /admin/financas entra aqui como aba, com as mesmas visões (Notas, Parcelas) e a trilha de eventos. Fica em /admin/financas?aba=acordo.</p>
+            <div class="vazio">Conteúdo atual, sem mudança — fora deste protótipo.</div>
+          </div>
         </div>`;
 
       // ================= RENDER =================
@@ -2002,14 +2043,7 @@
         ).join("");
         $("#vista").setAttribute("aria-labelledby", "aba-" + EST.vista);
         $("#vista").innerHTML = V[EST.vista]();
-        document
-          .querySelectorAll("#side nav a[aria-current], #linkAcordo")
-          .forEach((a) => a.removeAttribute("aria-current"));
-        document
-          .querySelector(
-            EST.vista === "acordo" ? "#linkAcordo" : "#side .sub a:first-child",
-          )
-          .setAttribute("aria-current", "page");
+        $(".main").dataset.vista = EST.vista;
         salvar();
       }
 
@@ -2126,12 +2160,6 @@
       document.addEventListener("click", (e) => {
         if (!e.target.closest("#side")) $("#side").classList.remove("aberta");
       });
-      $("#linkAcordo").onclick = (e) => {
-        e.preventDefault();
-        EST.vista = "acordo";
-        $("#side").classList.remove("aberta");
-        render();
-      };
       document.querySelector("#side .sub a").onclick = (e) => {
         e.preventDefault();
         EST.vista = "consolidado";

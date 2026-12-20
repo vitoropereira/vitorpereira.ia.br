@@ -14,13 +14,13 @@ dentro do site os relatórios mensais que hoje saem em HTML estático no Domus
 
 ## Estrutura
 
-| Camada        | Decisão                                                                                                                                                                             |
-| ------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Menu do admin | Grupo **Finanças** com duas páginas: **Dados financeiros** e **Acordo 4trip** (a atual `/admin/financas`, renomeada, sem mudar o conteúdo)                                          |
-| Mês           | É o assunto da página: título grande com ‹ › e, no desktop, uma faixa com os meses carregados e o consumo de cada um (clicável)                                                     |
-| Filtros       | Uma barra só: período (mês / 3 meses / tudo), cartão (chips com a cor do cartão), pessoa, categoria e as 7 faixas de essencialidade (5→1, 0, ?)                                     |
-| Visões        | 8 abas: Consolidado, Por fatura, Fechamento de caixa, Essencialidade, A investigar, Fora da regra, Parcelas futuras, Mês a mês. "A investigar" e "Fora da regra" mostram a contagem |
-| Estado        | Mês, filtros e aba ficam na URL (hash no protótipo; `searchParams` na página real), então um link abre exatamente a mesma leitura                                                   |
+| Camada        | Decisão                                                                                                                                                                                                                                                                                                                                                                |
+| ------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Menu do admin | Grupo **Finanças**: **Dados financeiros** (`/admin/financas`) e dois itens desativados marcando as próximas fases: **Importar arquivos** e **Previsões & dívidas**, ambos "em breve"                                                                                                                                                                                   |
+| Mês           | É o assunto da página: título grande com ‹ › e, no desktop, uma faixa com os meses carregados e o consumo de cada um (clicável)                                                                                                                                                                                                                                        |
+| Filtros       | Uma barra só: período (mês / 3 meses / tudo), cartão (chips com a cor do cartão), pessoa, categoria e as 7 faixas de essencialidade (5→1, 0, ?)                                                                                                                                                                                                                        |
+| Visões        | 8 abas: Consolidado, Por fatura, Fechamento de caixa, Essencialidade, A investigar, Fora da regra, Parcelas futuras, Mês a mês. "A investigar" e "Fora da regra" mostram a contagem. Uma 9ª aba, **Acordo 4trip**, fica separada à direita: é o conteúdo atual de `/admin/financas` (Notas, Parcelas, trilha), sem mudança, em `?aba=acordo`; nela somem mês e filtros |
+| Estado        | Mês, filtros e aba ficam na URL (hash no protótipo; `searchParams` na página real), então um link abre exatamente a mesma leitura                                                                                                                                                                                                                                      |
 
 ## Decisões
 
@@ -42,8 +42,8 @@ dentro do site os relatórios mensais que hoje saem em HTML estático no Domus
    abre a aba ou o filtro que o sustenta ("5 lançamentos sem dono" → A
    investigar; "Varejo foi o que mais subiu" → filtra Varejo). No protótipo os
    insights são regras simples (maior variação, sem dono, fora da regra, limite
-   > 90%, cortável, parcela nova); o texto editorial do Domus pode entrar como
-   > mais um card.
+   acima de 90%, cortável, parcela nova); o texto editorial do Domus pode
+   entrar como mais um card.
 5. **Tudo responde aos filtros, menos o que é número do banco.** Total a pagar e
    o fechamento de caixa vêm de fatura/extrato inteiros. Quando um filtro não
    se aplica, a tela diz isso no lugar (aviso no caixa, rótulo no "A pagar").
@@ -60,13 +60,20 @@ dentro do site os relatórios mensais que hoje saem em HTML estático no Domus
    contagem de ativos, abas rolam na horizontal, tabelas escondem colunas
    secundárias (data, categoria, cartão) em vez de rolar de lado.
 
+## Escopo confirmado pelo Vitor (20/12/2026)
+
+- `/admin/financas` vira **Dados financeiros**; o acordo atual vira a aba
+  **Acordo 4trip**.
+- Só o Vitor vê a página (seção `financas` do `ADMIN_ACCESS`, como hoje).
+- Próximas fases, ainda sem desenho, já com lugar no menu:
+  - fase 2, **Importar arquivos**: subir faturas e extratos pelo admin;
+  - fase 3, **Previsões & dívidas**: recebimentos futuros, dívidas e
+    consignados (qual quitar primeiro), quanto posso gastar e alertas.
+
 ## Suposições (marcadas, para validar)
 
 - **[SUPOSIÇÃO]** Abas em vez de uma página longa como os relatórios: o
   consolidado já é longo sozinho, e cada aba responde uma pergunta.
-- **[SUPOSIÇÃO]** "Acordo 4trip" fica no menu lateral do admin, não como aba
-  dentro de Dados financeiros: são assuntos distintos com permissões possíveis
-  diferentes.
 - **[SUPOSIÇÃO]** Período máximo = meses carregados (5 no protótipo); sem
   seletor de intervalo livre por data.
 - **[SUPOSIÇÃO]** O admin hoje é estreito (`max-w-xl`/`max-w-5xl`, sem menu
@@ -86,4 +93,4 @@ dentro do site os relatórios mensais que hoje saem em HTML estático no Domus
 ## Fora do escopo
 
 Implementação em Next.js, queries, permissões (`requireAdmin("financas")` ou
-seção nova), upload de fatura e edição de categoria/regra.
+seção nova), as fases 2 e 3 (só o lugar no menu) e edição de categoria/regra.
