@@ -14,13 +14,13 @@ dentro do site os relatórios mensais que hoje saem em HTML estático no Domus
 
 ## Estrutura
 
-| Camada        | Decisão                                                                                                                                                                                                                                                                                                                                                                |
-| ------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Menu do admin | Grupo **Finanças**: **Dados financeiros** (`/admin/financas`) e dois itens desativados marcando as próximas fases: **Importar arquivos** e **Previsões & dívidas**, ambos "em breve"                                                                                                                                                                                   |
-| Mês           | É o assunto da página: título grande com ‹ › e, no desktop, uma faixa com os meses carregados e o consumo de cada um (clicável)                                                                                                                                                                                                                                        |
-| Filtros       | Uma barra só: período (mês / 3 meses / tudo), cartão (chips com a cor do cartão), pessoa, categoria e as 7 faixas de essencialidade (5→1, 0, ?)                                                                                                                                                                                                                        |
-| Visões        | 8 abas: Consolidado, Por fatura, Fechamento de caixa, Essencialidade, A investigar, Fora da regra, Parcelas futuras, Mês a mês. "A investigar" e "Fora da regra" mostram a contagem. Uma 9ª aba, **Acordo 4trip**, fica separada à direita: é o conteúdo atual de `/admin/financas` (Notas, Parcelas, trilha), sem mudança, em `?aba=acordo`; nela somem mês e filtros |
-| Estado        | Mês, filtros e aba ficam na URL (hash no protótipo; `searchParams` na página real), então um link abre exatamente a mesma leitura                                                                                                                                                                                                                                      |
+| Camada        | Decisão                                                                                                                                                                                                                                                                                                                                                                                                                       |
+| ------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Menu do admin | Grupo **Finanças**: **Dados financeiros** (`/admin/financas`), **Previsões** (próxima fase, já desenhada, selo "próximo") e **Dívidas** (desativado, selo "em breve")                                                                                                                                                                                                                                                         |
+| Mês           | É o assunto da página: título grande com ‹ › e, no desktop, uma faixa com os meses carregados e o consumo de cada um (clicável)                                                                                                                                                                                                                                                                                               |
+| Filtros       | Uma barra só: período (mês / 3 meses / tudo), cartão (chips com a cor do cartão), pessoa, categoria e as 7 faixas de essencialidade (5→1, 0, ?)                                                                                                                                                                                                                                                                               |
+| Visões        | 8 abas: Consolidado, Por fatura, Fechamento de caixa, Essencialidade, A investigar, Fora da regra, Parcelas futuras, Mês a mês. "A investigar" e "Fora da regra" mostram a contagem. Uma 9ª aba, **Acordo 4trip**, fica separada à direita: é o conteúdo atual de `/admin/financas` (Notas, Parcelas, trilha), sem mudança, em `?aba=acordo`; nela somem mês e filtros. O acordo não entra em nenhum KPI, insight ou previsão |
+| Estado        | Mês, filtros e aba ficam na URL (hash no protótipo; `searchParams` na página real), então um link abre exatamente a mesma leitura                                                                                                                                                                                                                                                                                             |
 
 ## Decisões
 
@@ -64,11 +64,45 @@ dentro do site os relatórios mensais que hoje saem em HTML estático no Domus
 
 - `/admin/financas` vira **Dados financeiros**; o acordo atual vira a aba
   **Acordo 4trip**.
+- O acordo 4trip é dinheiro a receber, mas fica fora do gerenciamento
+  financeiro: só a aba própria, fora de todo KPI, insight e previsão.
 - Só o Vitor vê a página (seção `financas` do `ADMIN_ACCESS`, como hoje).
-- Próximas fases, ainda sem desenho, já com lugar no menu:
-  - fase 2, **Importar arquivos**: subir faturas e extratos pelo admin;
-  - fase 3, **Previsões & dívidas**: recebimentos futuros, dívidas e
-    consignados (qual quitar primeiro), quanto posso gastar e alertas.
+- Ordem das fases:
+  1. relatórios (esta página);
+  2. **Previsões**: receitas e despesas futuras, "quanto posso gastar" mês a
+     mês e alertas, prontas para a previsão de janeiro/2027;
+  3. **Dívidas**: dívidas, consignados e qual quitar primeiro, por último.
+
+## Previsões (fase 2)
+
+Item próprio no menu, fora das abas: é outra pergunta ("quanto posso gastar
+daqui pra frente?"), não outra leitura do mês. Mês, filtros e abas somem.
+Screenshots `desktop-12-previsoes` e `mobile-08-previsoes`.
+
+1. **Quanto posso gastar**, jan–jun/2027: livre = receita prevista − contas
+   previstas − parcelas de cartão já contratadas − o que se quer guardar.
+   Uma barra empilhada por mês (contas, parcelas, guardar, livre) e o valor
+   livre à direita, verde se cobre o gasto de costume, laranja se não cobre,
+   vermelho se negativo.
+2. **Gasto de costume** = média do consumo variável (sem parcelas) dos 3
+   últimos meses carregados, desenhada como linha tracejada sobre a barra:
+   dá para ver na hora se o livre alcança o hábito.
+3. **Parcelas entram sozinhas**, vindas da mesma conta da aba Parcelas
+   futuras; não se lança parcela à mão.
+4. **"Guardar por mês"** é um campo editável; a projeção e os alertas
+   recalculam na hora.
+5. **Alertas**: mês em que as contas passam da receita; quantos meses sobram
+   menos que o costume (um alerta só, com o mês mais apertado, em vez de um
+   por mês); mês que depende de receita não confirmada, com o livre sem ela;
+   parcelas acima de 10% da receita.
+6. **Lançar previsão**: tipo (receita/despesa), descrição, valor, mês de
+   início, repetição (uma vez / todo mês / por N meses) e "confirmada". A
+   lista embaixo mostra tudo que foi lançado, com Remover.
+
+- **[SUPOSIÇÃO]** Horizonte fixo de 6 meses, a partir do mês seguinte ao
+  último carregado. Previsão de receita sem pessoa nem conta de destino.
+- Para o schema: precisa de uma tabela de previsões (tipo, valor, início,
+  recorrência, nº de meses, confirmada) que hoje não existe no `casa_fin`.
 
 ## Suposições (marcadas, para validar)
 
@@ -93,4 +127,4 @@ dentro do site os relatórios mensais que hoje saem em HTML estático no Domus
 ## Fora do escopo
 
 Implementação em Next.js, queries, permissões (`requireAdmin("financas")` ou
-seção nova), as fases 2 e 3 (só o lugar no menu) e edição de categoria/regra.
+seção nova), Previsões além do protótipo, Dívidas (só o lugar no menu) e edição de categoria/regra.

@@ -150,7 +150,7 @@
         color: var(--muted-foreground);
         cursor: not-allowed;
       }
-      .side .embreve i {
+      .side .selo {
         font-style: normal;
         font-size: 11px;
         border: 1px solid var(--border);
@@ -163,6 +163,118 @@
       .main[data-vista="acordo"]
         :is(.meses, .mesnav, .filtros, .filtros-toggle) {
         display: none !important;
+      }
+      /* Previsões é outra página: sem mês, filtros nem abas dos relatórios. */
+      .main[data-vista="previsoes"]
+        :is(.meses, .mesnav, .filtros, .filtros-toggle, .abas) {
+        display: none !important;
+      }
+      .main[data-vista="previsoes"] #vista {
+        margin-top: 20px;
+      }
+      /* projeção: uma barra por mês, a receita é a largura inteira */
+      .proj {
+        display: flex;
+        flex-direction: column;
+        gap: 10px;
+      }
+      .proj-linha {
+        display: grid;
+        grid-template-columns: 64px 1fr 150px;
+        gap: 12px;
+        align-items: center;
+      }
+      .quando {
+        display: block;
+        color: var(--muted-foreground);
+        font-size: 12px;
+      }
+      .proj-barra {
+        position: relative;
+        display: flex;
+        height: 26px;
+        border-radius: 4px;
+        overflow: visible;
+      }
+      /* trilho = receita do mês; a barra pode passar dele */
+      .proj-barra .receita {
+        position: absolute;
+        inset: 0 auto 0 0;
+        border: 1.5px solid var(--border);
+        border-radius: 4px;
+        background: var(--muted);
+      }
+      .proj-barra i {
+        position: relative;
+        display: block;
+        height: 100%;
+        background: var(--f);
+      }
+      .proj-barra i:first-child {
+        border-radius: 4px 0 0 4px;
+      }
+      .proj-barra .media {
+        position: absolute;
+        top: -4px;
+        bottom: -4px;
+        width: 0;
+        border-left: 2px dashed var(--foreground);
+      }
+      .proj-livre {
+        text-align: right;
+        font-weight: 600;
+      }
+      .proj-livre small {
+        display: block;
+        font-weight: 400;
+        color: var(--muted-foreground);
+        font-size: 11.5px;
+      }
+      .form-prev:not(:has(option[value="meses"]:checked)) .so-meses {
+        display: none;
+      }
+      .form-prev {
+        display: grid;
+        grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+        gap: 10px 12px;
+        align-items: end;
+      }
+      .form-prev label {
+        display: flex;
+        flex-direction: column;
+        gap: 4px;
+        font-size: 12px;
+        color: var(--muted-foreground);
+      }
+      .form-prev input,
+      .form-prev select {
+        border: 1px solid var(--border);
+        background: var(--card);
+        border-radius: 6px;
+        padding: 5px 8px;
+        color: var(--foreground);
+        font-size: 14px;
+      }
+      .btn-primario {
+        background: var(--primary);
+        color: var(--on-f);
+        border: 0;
+        border-radius: 6px;
+        padding: 7px 12px;
+        font-weight: 600;
+        cursor: pointer;
+      }
+      .alertas {
+        display: flex;
+        flex-direction: column;
+        gap: 8px;
+      }
+      .alerta {
+        border-left: 3px solid var(--t);
+        padding: 6px 0 6px 12px;
+      }
+      .alerta b {
+        display: block;
       }
       .abas button[data-k="acordo"] {
         margin-left: auto;
@@ -845,6 +957,11 @@
       }
 
       @media (max-width: 860px) {
+        /* no celular a barra precisa da largura: o valor encolhe */
+        .proj-linha {
+          grid-template-columns: 48px 1fr auto;
+          gap: 8px;
+        }
         .shell {
           grid-template-columns: minmax(0, 1fr);
         }
@@ -952,7 +1069,8 @@
       <button class="btn" id="abreMenu" aria-label="Abrir menu do admin">
         ☰
       </button>
-      <strong>Admin</strong><span class="muted">/ Dados financeiros</span>
+      <strong>Admin</strong
+      ><span class="muted" id="migalha">/ Dados financeiros</span>
     </div>
     <div class="shell">
       <aside class="side" id="side">
@@ -965,19 +1083,14 @@
           <a href="#">Fábrica (dev-flow)</a>
           <div class="grupo">Finanças</div>
           <div class="sub">
-            <a href="#" aria-current="page">Dados financeiros</a>
-            <!-- Lugar reservado para as próximas fases; sem link até existirem. -->
+            <a href="#" id="linkDados" aria-current="page">Dados financeiros</a>
+            <!-- Ordem das fases: relatórios → previsões → dívidas. -->
+            <a href="#" id="linkPrev">Previsões<i class="selo">próximo</i></a>
             <span
               class="embreve"
               aria-disabled="true"
-              title="Fase 2: subir faturas e extratos pelo admin"
-              >Importar arquivos<i>em breve</i></span
-            >
-            <span
-              class="embreve"
-              aria-disabled="true"
-              title="Fase 3: recebimentos futuros, dívidas e consignados, quanto posso gastar, alertas"
-              >Previsões &amp; dívidas<i>em breve</i></span
+              title="Depois das previsões: dívidas, consignados e ordem de quitação"
+              >Dívidas<i class="selo">em breve</i></span
             >
           </div>
         </nav>
@@ -1970,10 +2083,202 @@
           <div class="seg" role="group" aria-label="Acordo 4trip"><button aria-pressed="true">Notas</button><button aria-pressed="false">Parcelas</button></div>
           <div class="painel">
             <h2>Acordo 4trip</h2>
-            <p class="sub">O que hoje é /admin/financas entra aqui como aba, com as mesmas visões (Notas, Parcelas) e a trilha de eventos. Fica em /admin/financas?aba=acordo.</p>
+            <p class="sub">O que hoje é /admin/financas entra aqui como aba, com as mesmas visões (Notas, Parcelas) e a trilha de eventos. Fica em /admin/financas?aba=acordo. É dinheiro a receber, mas fica fora do gerenciamento: não entra em nenhum número, insight ou previsão das outras abas.</p>
             <div class="vazio">Conteúdo atual, sem mudança — fora deste protótipo.</div>
           </div>
         </div>`;
+
+      // ================= PREVISÕES (fictício) =================
+      // Lançamentos futuros que o Vitor digita; parcelas de cartão já
+      // contratadas entram sozinhas. O acordo 4trip fica de fora de propósito.
+      const HORIZ = [
+        "2027-01",
+        "2027-02",
+        "2027-03",
+        "2027-04",
+        "2027-05",
+        "2027-06",
+      ];
+      let seqPrev = 0;
+      const PREV = [
+        ["receita", "Salário — Bruno", 9800, "2027-01", "mensal"],
+        ["receita", "Renda — Ana", 1900, "2027-01", "mensal"],
+        ["receita", "Projeto — Bruno", 3500, "2027-02", "uma", 0, false],
+        ["despesa", "Aluguel", 3200, "2027-01", "mensal"],
+        ["despesa", "Parcela do carro", 1890, "2027-01", "mensal"],
+        ["despesa", "Escola", 1140, "2027-01", "mensal"],
+        ["despesa", "Contas da casa", 460, "2027-01", "mensal"],
+        ["despesa", "IPVA", 420, "2027-01", "meses", 3],
+        ["despesa", "Material escolar", 950, "2027-01", "uma"],
+        ["despesa", "Reajuste do aluguel", 190, "2027-05", "mensal"],
+      ].map(([tipo, desc, valor, ini, rec, n = 0, confirmada = true]) => ({
+        id: ++seqPrev,
+        tipo,
+        desc,
+        valor,
+        ini,
+        rec,
+        n,
+        confirmada,
+      }));
+      const ocorre = (p, m) => {
+        const d = idx(m) - idx(p.ini);
+        if (d < 0) return false;
+        if (p.rec === "uma") return d === 0;
+        if (p.rec === "meses") return d < p.n;
+        return true;
+      };
+      const quando = (p) =>
+        p.rec === "uma"
+          ? `${curto(p.ini)}, uma vez`
+          : p.rec === "meses"
+            ? `${curto(p.ini)} a ${curto(deIdx(idx(p.ini) + p.n - 1))}`
+            : `todo mês desde ${curto(p.ini)}`;
+      EST.reserva ??= 600;
+
+      function projecao() {
+        const parc = futuras(MESES.at(-1), () => true);
+        // Gasto variável típico: consumo dos 3 últimos meses sem as parcelas.
+        const ult = MESES.slice(-3);
+        const media =
+          ult.reduce(
+            (a, m) => a + soma(LANC.filter((l) => l.mes === m && !l.parcela)),
+            0,
+          ) / ult.length;
+        return HORIZ.map((m) => {
+          const ps = PREV.filter((p) => ocorre(p, m));
+          const rec = ps
+            .filter((p) => p.tipo === "receita")
+            .reduce((a, p) => a + p.valor, 0);
+          const recIncerta = ps
+            .filter((p) => p.tipo === "receita" && !p.confirmada)
+            .reduce((a, p) => a + p.valor, 0);
+          const desp = ps
+            .filter((p) => p.tipo === "despesa")
+            .reduce((a, p) => a + p.valor, 0);
+          const pc = soma(parc.filter((l) => l.mes === m));
+          const livre = cent(rec - desp - pc - EST.reserva);
+          return { m, rec, recIncerta, desp, parc: pc, livre, media };
+        });
+      }
+
+      function alertas(pj) {
+        const out = [];
+        pj.forEach((p) => {
+          if (p.livre < 0)
+            out.push({
+              tom: "alerta",
+              t: `${curto(p.m)}: as contas passam da receita`,
+              d: `Faltam ${brl(-p.livre)} mesmo sem gastar nada no cartão.`,
+            });
+          if (p.recIncerta)
+            out.push({
+              tom: "atencao",
+              t: `${curto(p.m)} conta com receita não confirmada`,
+              d: `${brl(p.recIncerta)} ainda a confirmar. Sem ela, o livre do mês cai para ${brl(p.livre - p.recIncerta)}.`,
+            });
+          if (p.rec && p.parc / p.rec > 0.1)
+            out.push({
+              tom: "info",
+              t: `${curto(p.m)}: parcelas de cartão levam ${pct(p.parc / p.rec)} da receita`,
+              d: `${brl(p.parc)} já contratados antes de qualquer compra nova.`,
+            });
+        });
+        // Um alerta só para "abaixo do costume", senão vira um por mês.
+        const abaixo = pj.filter((p) => p.livre >= 0 && p.livre < p.media);
+        if (abaixo.length) {
+          const pior = abaixo.reduce((a, p) => (p.livre < a.livre ? p : a));
+          out.unshift({
+            tom: "atencao",
+            t: `Em ${abaixo.length} de ${pj.length} meses sobra menos que o seu gasto de costume`,
+            d: `Nos últimos 3 meses o gasto variável foi ${brl(pj[0].media)} por mês. O mês mais apertado é ${curto(pior.m)}, com ${brl(pior.livre)} livres: ${brl(pj[0].media - pior.livre)} a menos.`,
+          });
+        }
+        return out;
+      }
+
+      V.previsoes = () => {
+        const pj = projecao();
+        const al = alertas(pj);
+        const max = Math.max(
+          // inclui o gasto de costume, para a linha tracejada caber mesmo
+          // quando passa da receita
+          ...pj.map((p) =>
+            Math.max(p.rec, p.desp + p.parc + EST.reserva + p.media),
+          ),
+          1,
+        );
+        const seg = (v, cor, rot) =>
+          v > 0
+            ? `<i style="width:${(v / max) * 100}%;--f:${cor}" title="${rot}: ${brl(v)}"></i>`
+            : "";
+        const opMes = HORIZ.map(
+          (m) => `<option value="${m}">${curto(m)}</option>`,
+        ).join("");
+        return `
+        <div class="pilha">
+          <div class="grade g32">
+            <div class="painel">
+              <h2>Quanto posso gastar</h2>
+              <p class="sub">Receita prevista − contas previstas − parcelas já contratadas − o que você quer guardar. O que sobra é o limite do mês para cartão e débito. A linha tracejada é o seu gasto variável de costume.</p>
+              <div class="proj">
+                ${pj
+                  .map((p) => {
+                    const usado = p.desp + p.parc + EST.reserva;
+                    return `<div class="proj-linha">
+                      <span class="num"><b>${curto(p.m)}</b></span>
+                      <div class="proj-barra" role="img" aria-label="${curto(p.m)}: receita ${brl(p.rec)}, contas ${brl(p.desp)}, parcelas ${brl(p.parc)}, reserva ${brl(EST.reserva)}, livre ${brl(p.livre)}">
+                        <span class="receita" style="width:${(p.rec / max) * 100}%"></span>
+                        ${seg(p.desp, "var(--e0)", "Contas previstas")}${seg(p.parc, "var(--e2)", "Parcelas de cartão")}${seg(EST.reserva, "var(--e4)", "Guardar")}${seg(Math.max(p.livre, 0), "var(--e5)", "Livre")}
+                        <span class="media" style="left:${((usado + p.media) / max) * 100}%" title="Gasto de costume: ${brl(p.media)}"></span>
+                      </div>
+                      <span class="proj-livre num" style="color:${p.livre < 0 ? "var(--destructive)" : p.livre < p.media ? "var(--warn)" : "var(--ok)"}">${p.livre < 0 ? "−" : ""}${brl(Math.abs(p.livre))}<small>receita ${brl0(p.rec)}</small></span>
+                    </div>`;
+                  })
+                  .join("")}
+              </div>
+              <div class="regua-leg">
+                <span style="--f:var(--e0)"><i></i>Contas previstas</span>
+                <span style="--f:var(--e2)"><i></i>Parcelas de cartão</span>
+                <span style="--f:var(--e4)"><i></i>Guardar</span>
+                <span style="--f:var(--e5)"><i></i>Livre para gastar</span>
+                <span><b style="display:inline-block;width:0;height:12px;border-left:2px dashed var(--foreground);margin:0 6px -2px 2px"></b>Gasto de costume (média dos 3 últimos meses)</span>
+              </div>
+              <label class="filtro" style="margin-top:14px;max-width:220px"><span>Guardar por mês</span><input class="busca" style="width:100%" type="number" min="0" step="50" value="${EST.reserva}" data-acao="reserva" /></label>
+            </div>
+            <div class="painel">
+              <h2>Alertas</h2>
+              <p class="sub">Recalculados a cada previsão lançada.</p>
+              ${al.length ? `<div class="alertas">${al.map((a) => `<div class="alerta t-${a.tom}"><b>${esc(a.t)}</b><span class="muted small">${esc(a.d)}</span></div>`).join("")}</div>` : '<p class="muted">Nenhum mês no vermelho.</p>'}
+            </div>
+          </div>
+
+          <div class="painel">
+            <h2>Lançar previsão</h2>
+            <p class="sub">Receita ou despesa que ainda vai acontecer. Parcelas de cartão já entram sozinhas.</p>
+            <form class="form-prev" id="formPrev">
+              <label>Tipo<select name="tipo"><option value="despesa">Despesa</option><option value="receita">Receita</option></select></label>
+              <label style="grid-column:span 2">Descrição<input name="desc" required placeholder="Ex.: Seguro do carro" /></label>
+              <label>Valor (R$)<input name="valor" type="number" min="0.01" step="0.01" required /></label>
+              <label>A partir de<select name="ini">${opMes}</select></label>
+              <label>Repete<select name="rec"><option value="uma">Só uma vez</option><option value="mensal">Todo mês</option><option value="meses">Por alguns meses</option></select></label>
+              <label class="so-meses">Quantos meses<input name="n" type="number" min="2" max="60" value="3" /></label>
+              <label style="flex-direction:row;align-items:center;gap:6px;color:var(--foreground)"><input name="confirmada" type="checkbox" checked /> Confirmada</label>
+              <button class="btn-primario" type="submit">Adicionar previsão</button>
+            </form>
+          </div>
+
+          <div class="painel">
+            <h2>Previsões lançadas</h2>
+            <div class="rolagem"><table class="tab"><thead><tr><th>Descrição</th><th class="r">Valor</th><th></th></tr></thead><tbody>
+              ${PREV.map(
+                (p) =>
+                  `<tr><td>${esc(p.desc)}${p.confirmada ? "" : ' <span class="parc">a confirmar</span>'}<small class="quando">${quando(p)}</small></td><td class="r num" style="color:${p.tipo === "receita" ? "var(--ok)" : "inherit"}">${p.tipo === "receita" ? "+" : "−"}${brl(p.valor)}</td><td class="r"><button class="btn" data-acao="removerPrev" data-k="${p.id}" aria-label="Remover ${esc(p.desc)}">Remover</button></td></tr>`,
+              ).join("")}
+            </tbody></table></div>
+          </div>
+        </div>`;
+      };
 
       // ================= RENDER =================
       const $ = (s) => document.querySelector(s);
@@ -2044,6 +2349,15 @@
         $("#vista").setAttribute("aria-labelledby", "aba-" + EST.vista);
         $("#vista").innerHTML = V[EST.vista]();
         $(".main").dataset.vista = EST.vista;
+        const naPrev = EST.vista === "previsoes";
+        $("#linkDados").toggleAttribute("aria-current", !naPrev);
+        $("#linkPrev").toggleAttribute("aria-current", naPrev);
+        if (naPrev) $("#linkPrev").setAttribute("aria-current", "page");
+        else $("#linkDados").setAttribute("aria-current", "page");
+        $(".topo h1").textContent = naPrev ? "Previsões" : "Dados financeiros";
+        $("#migalha").textContent = naPrev
+          ? "/ Previsões"
+          : "/ Dados financeiros";
         salvar();
       }
 
@@ -2102,7 +2416,11 @@
           l.investigar = false;
           toast(`${l.estab} atribuído a ${p}`);
         },
-        voltar: () => (EST.vista = "consolidado"),
+        removerPrev: (k) => {
+          const i = PREV.findIndex((p) => p.id === +k);
+          toast(`Previsão removida: ${PREV[i].desc}`);
+          PREV.splice(i, 1);
+        },
       };
       document.addEventListener("click", (e) => {
         const b = e.target.closest("[data-acao]");
@@ -2114,7 +2432,8 @@
       });
       document.addEventListener("change", (e) => {
         const a = e.target.dataset.acao;
-        if (a === "resolver")
+        if (a === "reserva") EST.reserva = Math.max(0, +e.target.value || 0);
+        else if (a === "resolver")
           ACOES.resolver(e.target.dataset.k, e.target.value);
         else if (a === "selPessoa") EST.pessoa = e.target.value;
         else if (a === "selCat") EST.cat = e.target.value;
@@ -2160,11 +2479,32 @@
       document.addEventListener("click", (e) => {
         if (!e.target.closest("#side")) $("#side").classList.remove("aberta");
       });
-      document.querySelector("#side .sub a").onclick = (e) => {
+      const irPara = (vista) => (e) => {
         e.preventDefault();
-        EST.vista = "consolidado";
+        EST.vista = vista;
+        $("#side").classList.remove("aberta");
+        scrollTo(0, 0);
         render();
       };
+      $("#linkDados").onclick = irPara("consolidado");
+      $("#linkPrev").onclick = irPara("previsoes");
+      document.addEventListener("submit", (e) => {
+        if (e.target.id !== "formPrev") return;
+        e.preventDefault();
+        const f = new FormData(e.target);
+        PREV.push({
+          id: ++seqPrev,
+          tipo: f.get("tipo"),
+          desc: f.get("desc").trim(),
+          valor: cent(+f.get("valor")),
+          ini: f.get("ini"),
+          rec: f.get("rec"),
+          n: +f.get("n"),
+          confirmada: f.get("confirmada") === "on",
+        });
+        toast(`Previsão adicionada: ${f.get("desc").trim()}`);
+        render();
+      });
       const temaSalvo = matchMedia("(prefers-color-scheme: dark)").matches
         ? "dark"
         : "light";
