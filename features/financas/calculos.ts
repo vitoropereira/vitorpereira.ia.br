@@ -124,6 +124,9 @@ const centavos = (n: number) => Math.round(n * 100);
 
 // Cascata: os pagamentos, do mais antigo pro mais novo, enchem a parcela de
 // menor número até o valor dela; o que sobra de um pagamento vai pra próxima.
+// Exceção: o acordo quita parcelas INTEIRAS, então pula parcela já começada e
+// só entra em parcela vazia. O buraco da começada fica pro próximo dinheiro ou
+// imposto, que a completa e depois salta as parcelas do acordo.
 // Parcela só fica PAGA quando recebe o valor inteiro, venha de quantos
 // pagamentos vier. Conta em centavos inteiros: nada se perde no arredondamento.
 export function distribuir(
@@ -132,32 +135,37 @@ export function distribuir(
 ): Distribuicao {
   const fila = pagamentos
     .filter((p) => !p.cancelado_em)
-    .sort((a, b) => a.pago_em.localeCompare(b.pago_em)) // estável: mantém a ordem de lançamento
-    .map((p) => ({ pagamento: p, resta: centavos(p.valor) }));
-  let i = 0;
+    .sort((a, b) => a.pago_em.localeCompare(b.pago_em)); // estável: mantém a ordem de lançamento
   const saida = [...parcelas]
     .sort((a, b) => a.numero - b.numero)
-    .map((parcela) => {
-      let falta = centavos(parcela.valor);
-      const pedacos: Pedaco[] = [];
-      while (falta > 0 && i < fila.length) {
-        const atual = fila[i];
-        const usa = Math.min(falta, atual.resta);
-        pedacos.push({ pagamento: atual.pagamento, valor: usa / 100 });
-        falta -= usa;
-        atual.resta -= usa;
-        if (atual.resta === 0) i += 1;
-      }
-      const recebido = centavos(parcela.valor) - falta;
-      return {
-        ...parcela,
-        recebido: recebido / 100,
-        falta: falta / 100,
-        pedacos,
-      };
-    });
-  const sobra = fila.slice(i).reduce((s, f) => s + f.resta, 0);
-  return { parcelas: saida, sobra: sobra / 100 };
+    .map((parcela) => ({
+      parcela,
+      falta: centavos(parcela.valor),
+      pedacos: [] as Pedaco[],
+    }));
+  let sobra = 0;
+  for (const pagamento of fila) {
+    let resta = centavos(pagamento.valor);
+    for (const alvo of saida) {
+      if (resta === 0) break;
+      if (alvo.falta === 0) continue;
+      if (pagamento.origem === "acordo" && alvo.pedacos.length > 0) continue;
+      const usa = Math.min(alvo.falta, resta);
+      alvo.pedacos.push({ pagamento, valor: usa / 100 });
+      alvo.falta -= usa;
+      resta -= usa;
+    }
+    sobra += resta;
+  }
+  return {
+    parcelas: saida.map(({ parcela, falta, pedacos }) => ({
+      ...parcela,
+      recebido: (centavos(parcela.valor) - falta) / 100,
+      falta: falta / 100,
+      pedacos,
+    })),
+    sobra: sobra / 100,
+  };
 }
 
 export function statusParcela(
