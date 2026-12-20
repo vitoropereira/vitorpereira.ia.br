@@ -261,6 +261,36 @@ describe("distribuir (cascata)", () => {
     );
   });
 
+  it("acordo quita parcelas inteiras: pula a parcela começada, e o resto a completa depois", () => {
+    const quatro = [
+      ...tres,
+      parcela({ id: "4", numero: 4, vencimento: "2027-02-01" }),
+    ];
+    const d = distribuir(quatro, [
+      pag({ id: "din", pago_em: "2026-02-01", valor: 360.16 }),
+      pag({ id: "ac1", pago_em: "2026-02-24", origem: "acordo" }),
+      pag({ id: "ac2", pago_em: "2026-02-24", origem: "acordo" }),
+      pag({
+        id: "nf",
+        pago_em: "2026-03-28",
+        valor: 870.57,
+        origem: "imposto_nf",
+      }),
+    ]);
+    const ids = d.parcelas.map((p) =>
+      p.pedacos.map((x) => [x.pagamento.id, x.valor]),
+    );
+    expect(ids).toEqual([
+      [
+        ["din", 360.16],
+        ["nf", 639.84],
+      ],
+      [["ac1", 1000]],
+      [["ac2", 1000]],
+      [["nf", 230.73]],
+    ]);
+  });
+
   it("recebido além de todas as parcelas vira sobra", () => {
     const d = distribuir(tres, [pag({ valor: 3200 })]);
     expect(d.sobra).toBe(200);
