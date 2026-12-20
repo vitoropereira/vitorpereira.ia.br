@@ -2083,7 +2083,7 @@
           <div class="seg" role="group" aria-label="Acordo 4trip"><button aria-pressed="true">Notas</button><button aria-pressed="false">Parcelas</button></div>
           <div class="painel">
             <h2>Acordo 4trip</h2>
-            <p class="sub">O que hoje é /admin/financas entra aqui como aba, com as mesmas visões (Notas, Parcelas) e a trilha de eventos. Fica em /admin/financas?aba=acordo. É dinheiro a receber, mas fica fora do gerenciamento: não entra em nenhum número, insight ou previsão das outras abas.</p>
+            <p class="sub">O que hoje é /admin/financas mora aqui, com as mesmas visões (Notas, Parcelas) e a trilha de eventos. Aparece como aba, mas é uma rota própria, /admin/financas/acordo-4trip, com guarda própria: o sócio entra só aqui e não chega aos dados da casa. O link antigo /admin/financas?aba=acordo redireciona para cá. É dinheiro a receber, mas fica fora do gerenciamento: não entra em nenhum número, insight ou previsão das outras abas.</p>
             <div class="vazio">Conteúdo atual, sem mudança — fora deste protótipo.</div>
           </div>
         </div>`;
@@ -2344,7 +2344,7 @@
         const fr = filtrados().filter(ehForaDaRegra).length;
         $("#abas").innerHTML = VISTAS.map(
           ([k, r]) =>
-            `<button role="tab" id="aba-${k}" aria-selected="${EST.vista === k}" tabindex="${EST.vista === k ? 0 : -1}" data-acao="vista" data-k="${k}">${r}${k === "investigar" ? `<span class="cont ${inv ? "alerta" : ""}">${inv}</span>` : ""}${k === "regra" ? `<span class="cont ${fr ? "alerta" : ""}">${fr}</span>` : ""}</button>`,
+            `<button role="tab" id="aba-${k}" aria-selected="${EST.vista === k}" tabindex="${EST.vista === k ? 0 : -1}" data-acao="vista" data-k="${k}"${k === "acordo" ? ' title="/admin/financas/acordo-4trip"' : ""}>${r}${k === "investigar" ? `<span class="cont ${inv ? "alerta" : ""}">${inv}</span>` : ""}${k === "regra" ? `<span class="cont ${fr ? "alerta" : ""}">${fr}</span>` : ""}</button>`,
         ).join("");
         $("#vista").setAttribute("aria-labelledby", "aba-" + EST.vista);
         $("#vista").innerHTML = V[EST.vista]();
