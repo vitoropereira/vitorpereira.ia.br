@@ -1227,7 +1227,7 @@ O resumo das checagens é gravado em `importacao.resumo` e impresso. Os **valore
 Domus em tempo de execução.
 
 **O que a primeira versão (P4) faz e o que fica para depois.** Carrega dimensões, faturas,
-itens, lançamentos (com `interno_tipo`) e `competencia_status`, e roda C1–C6 e C10. Ficam para
+itens, lançamentos (com `interno_tipo`) e `competencia_status`, e roda C1–C6, C10 e C11 (nada com categoria, dono ou cartão no SQLite fica sem no banco). Ficam para
 PRs seguintes: `par_id` das transferências, `override` (os do extrato já estão aplicados no
 SQLite, e a C5 prova isso), regras, parcelas futuras com C7 (P7), parsers de `.md` com C8, insights
 e C9. Credencial: o ETL lê só `CASA_ETL_DATABASE_URL` (e `CASA_ETL_DATABASE_CA`) do ambiente; quem
