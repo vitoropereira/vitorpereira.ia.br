@@ -262,11 +262,16 @@ async function carregar(q: Q, f: Fonte, mapa: Mapa, importacaoId: string) {
     atualizadas: 0,
     removidas: 0,
   };
-  const idCategoria = await idsPor(
-    q,
-    `select case when m.id is null then json_build_array(c.nome)::text
-                 else json_build_array(m.nome, c.nome)::text end as chave, c.id
-       from casa_fin.categoria c left join casa_fin.categoria m on m.id = c.pai_id`,
+  // A chave é montada no JS dos dois lados: o texto do json do Postgres tem
+  // espaço depois da vírgula e não bate com o JSON.stringify.
+  const idCategoria = new Map(
+    (
+      await q(`select c.id, c.nome, m.nome as pai
+                 from casa_fin.categoria c left join casa_fin.categoria m on m.id = c.pai_id`)
+    ).rows.map((r) => [
+      JSON.stringify(r.pai == null ? [r.nome] : [r.pai, r.nome]),
+      String(r.id),
+    ]),
   );
   const categoriaDe = (cat: string | null, sub: string | null) =>
     !cat
@@ -670,6 +675,53 @@ async function checar(
     .map((s) => s.chave);
   if (pg6.size !== sq6.length) c6.push(`faixas ${pg6.size} × ${sq6.length}`);
   registra("C6 essencialidade por faixa", c6, sq6.length);
+
+  // C11: nada que tem categoria, dono ou cartão no SQLite fica sem no banco.
+  // Em sequência: um pg.Client não aceita queries em paralelo.
+  const semCat = await q(
+    "select count(*) as n from casa_fin.fatura_item where categoria_id is null",
+  );
+  const semPessoa = await q(
+    "select count(*) as n from casa_fin.fatura_item where pessoa_id is null",
+  );
+  const semCartao = await q(
+    "select count(*) as n from casa_fin.fatura_item where cartao_id is null",
+  );
+  const semCatLanc = await q(
+    "select count(*) as n from casa_fin.lancamento where categoria_id is null",
+  );
+
+  const esperado = (sql: string) => sq<{ n: number }>(sql)[0]?.n ?? 0;
+  const c11: string[] = [];
+  const confere11 = (nome: string, pgN: unknown, sqlite: number) => {
+    if (Number((pgN as { rows: { n: string }[] }).rows[0].n) !== sqlite)
+      c11.push(
+        `${nome}: ${(pgN as { rows: { n: string }[] }).rows[0].n} × ${sqlite}`,
+      );
+  };
+  confere11(
+    "item sem categoria",
+    semCat,
+    esperado("select count(*) as n from fatura_item where categoria is null"),
+  );
+  confere11(
+    "item sem pessoa",
+    semPessoa,
+    esperado(
+      `select count(*) as n from fatura_item where pessoa is null or pessoa = '${SEM_PESSOA}'`,
+    ),
+  );
+  confere11(
+    "item sem cartão",
+    semCartao,
+    f.itens.filter((i) => !finalCartao(i.cartao)).length,
+  );
+  confere11(
+    "lançamento sem categoria",
+    semCatLanc,
+    esperado("select count(*) as n from lancamento where categoria is null"),
+  );
+  registra("C11 categoria, pessoa e cartão não se perdem", c11, 4);
 
   return out;
 }
