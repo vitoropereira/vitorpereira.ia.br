@@ -372,7 +372,7 @@ função pura com teste.
 > da `0002`–`0004`. Papéis sem senha aqui (`alter role ... password` ao aplicar).
 
 ```sql
--- Dados financeiros da casa do /admin/financas (fases 1 a 3; na fase 1, só leitura).
+-- Dados financeiros da casa do /admin/financas (fases 1 a 4; na fase 1, só leitura).
 --
 -- Schema próprio `casa_fin`: o projeto é compartilhado com outras apps e este
 -- schema NÃO deve entrar em "Exposed schemas" da API. Migration ADITIVA: não
