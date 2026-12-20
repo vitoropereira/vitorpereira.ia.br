@@ -87,6 +87,37 @@ describe("migration 0005_casa_financeiro", () => {
     expect(sql).toContain("('reserva_minima', '0'");
   });
 
+  it("cobre a tela de Previsões: guardar por mês, horizonte 6 e recorrência sem dia", () => {
+    expect(sql).toContain("('guardar_por_mes', '0'");
+    expect(sql).toContain("('horizonte_meses', '6'");
+    expect(sql).toMatch(/dia_do_mes smallint check/);
+  });
+
+  it("todo tipo de alerta aceito pela regra nasce semeado", () => {
+    const aceitos =
+      sql
+        .match(
+          /alerta_regra \( tipo text primary key check \(tipo in \(([^)]*)\)/,
+        )?.[1]
+        .match(/'\w+'/g) ?? [];
+    const semeados =
+      sql
+        .match(
+          /insert into casa_fin\.alerta_regra \(tipo, parametros\) values ([^;]*);/,
+        )?.[1]
+        .match(/\('\w+'/g)
+        ?.map((t) => t.slice(1)) ?? [];
+    expect(aceitos.length).toBe(17);
+    expect([...semeados].sort()).toEqual([...aceitos].sort());
+    for (const t of [
+      "'contas_acima_receita'",
+      "'meses_apertados'",
+      "'receita_nao_confirmada'",
+      "'parcelas_acima_pct_receita'",
+    ])
+      expect(aceitos).toContain(t);
+  });
+
   it("o teste de resistência termina em rollback", () => {
     expect(resistencia.trim().endsWith("rollback;")).toBe(true);
   });

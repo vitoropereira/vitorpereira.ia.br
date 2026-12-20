@@ -356,7 +356,8 @@ create table if not exists casa_fin.parametro (
 );
 insert into casa_fin.parametro (chave, valor, descricao) values
   ('reserva_minima', '0', 'R$ que nunca conta como disponível para gastar (decisão: começa em 0)'),
-  ('horizonte_meses', '12', 'meses da projeção de caixa'),
+  ('horizonte_meses', '6', 'meses da projeção de caixa (tela de Previsões: 6, a partir do mês seguinte ao último carregado)'),
+  ('guardar_por_mes', '0', 'R$ por mês que a tela "Quanto posso gastar" separa antes do livre (editável na tela)'),
   ('conciliacao', '{"tolerancia_pct": 0.01, "tolerancia_min": 5, "janela_dias": 5}', 'sugestão automática previsto × realizado')
 on conflict (chave) do nothing;
 
@@ -475,12 +476,15 @@ create table if not exists casa_fin.contracheque_rubrica (
 -- ---------- fase 2: previsões e conciliação ----------
 
 -- Regra que gera previsões (salário todo dia 1, aluguel todo dia 10...).
+-- O form "Lançar previsão" grava aqui: uma vez = inicio e fim no mesmo mês;
+-- todo mês = fim null; por N meses = fim no N-ésimo mês. "Confirmada" = certeza
+-- 'confirmada'; não confirmada = 'provavel'. Remover = ativa false (sem DELETE).
 create table if not exists casa_fin.recorrencia (
   id uuid primary key default gen_random_uuid(),
   tipo text not null check (tipo in ('receita', 'despesa')),
   descricao text not null,
   valor numeric(14, 2) not null check (valor > 0),
-  dia_do_mes smallint not null check (dia_do_mes between 1 and 31),
+  dia_do_mes smallint check (dia_do_mes between 1 and 31),   -- null = no mês, sem dia certo (o form da tela só pede o mês)
   intervalo_meses smallint not null default 1 check (intervalo_meses > 0),
   inicio date not null,
   fim date,
@@ -566,10 +570,36 @@ create table if not exists casa_fin.alerta_regra (
     'fatura_vencendo', 'limite_alto', 'juros_ou_multa', 'previsto_atrasado',
     'receita_nao_chegou', 'caixa_negativo_projetado', 'orcamento_estourado',
     'fora_da_regra_novo', 'contrato_terminando', 'parcela_contrato_vencendo',
-    'worklist_alta', 'fechamento_nao_confere', 'documento_pendente')),
+    'worklist_alta', 'fechamento_nao_confere', 'documento_pendente',
+    -- tela de Previsões (fase 2)
+    'contas_acima_receita', 'meses_apertados', 'receita_nao_confirmada',
+    'parcelas_acima_pct_receita')),
   ativa boolean not null default true,
   parametros jsonb not null default '{}'      -- ex.: {"dias_antes": 3}, {"limite_pct": 90}
 );
+
+-- Toda regra nasce ativa; `alerta.tipo` referencia esta tabela, então o tipo
+-- precisa existir aqui antes do primeiro alerta. Os quatro últimos são os da
+-- tela de Previsões, calculados na leitura sobre a projeção.
+insert into casa_fin.alerta_regra (tipo, parametros) values
+  ('fatura_vencendo', '{"dias_antes": 3}'),
+  ('limite_alto', '{"limite_pct": 90}'),
+  ('juros_ou_multa', '{}'),
+  ('previsto_atrasado', '{}'),
+  ('receita_nao_chegou', '{"dias_depois": 5}'),
+  ('caixa_negativo_projetado', '{}'),
+  ('orcamento_estourado', '{"avisos_pct": [80, 100]}'),
+  ('fora_da_regra_novo', '{}'),
+  ('contrato_terminando', '{}'),
+  ('parcela_contrato_vencendo', '{"dias_antes": 3}'),
+  ('worklist_alta', '{"limite_pct": 10}'),
+  ('fechamento_nao_confere', '{}'),
+  ('documento_pendente', '{}'),
+  ('contas_acima_receita', '{}'),
+  ('meses_apertados', '{}'),
+  ('receita_nao_confirmada', '{}'),
+  ('parcelas_acima_pct_receita', '{"limite_pct": 10}')
+on conflict (tipo) do nothing;
 
 create table if not exists casa_fin.alerta (
   id uuid primary key default gen_random_uuid(),
