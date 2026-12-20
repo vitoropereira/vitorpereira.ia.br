@@ -68,15 +68,50 @@ describe("allowedSections", () => {
     ]);
   });
 
-  it("* devolve o catálogo inteiro", () => {
+  it("* devolve o catálogo inteiro, menos as seções sensíveis (A8)", () => {
     expect(allowedSections("x@y.com", "x@y.com:*")).toEqual([
       "redes",
       "fabrica",
       "financas",
     ]);
+    expect(allowedSections("x@y.com", "x@y.com:*", "x@y.com")).not.toContain(
+      "casa",
+    );
   });
 
   it("seção fora do catálogo não aparece", () => {
     expect(allowedSections("x@y.com", "x@y.com:inexistente")).toEqual([]);
+  });
+});
+
+describe("seção sensível (casa)", () => {
+  const env = "dono@y.com:casa|financas,outro@y.com:casa,root@y.com:*";
+
+  it("dono listado com casa e igual ao CASA_OWNER_EMAIL passa", () => {
+    expect(canAccess("Dono@Y.com", "casa", env, " dono@y.com ")).toBe(true);
+    expect(allowedSections("dono@y.com", env, "dono@y.com")).toEqual([
+      "casa",
+      "financas",
+    ]);
+  });
+
+  it("* não concede casa, nem sendo o e-mail do dono (A3)", () => {
+    expect(canAccess("root@y.com", "casa", env, "root@y.com")).toBe(false);
+  });
+
+  it("listado com casa mas diferente do dono não passa (A4)", () => {
+    expect(canAccess("outro@y.com", "casa", env, "dono@y.com")).toBe(false);
+  });
+
+  it("CASA_OWNER_EMAIL vazia ou ausente nega todo mundo (A5)", () => {
+    expect(canAccess("dono@y.com", "casa", env, "")).toBe(false);
+    expect(canAccess("dono@y.com", "casa", env, "  ")).toBe(false);
+    expect(canAccess("dono@y.com", "casa", env)).toBe(false);
+  });
+
+  it("dono sem casa listada não passa", () => {
+    expect(
+      canAccess("dono@y.com", "casa", "dono@y.com:financas", "dono@y.com"),
+    ).toBe(false);
   });
 });

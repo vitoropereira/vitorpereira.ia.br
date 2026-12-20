@@ -1,41 +1,27 @@
 import Link from "next/link";
-import { requireAdmin } from "@/lib/admin/requireAdmin";
-import { Aviso } from "@/features/social-metrics/components/SaudeColeta";
-import { Notas } from "@/features/financas/components/Notas";
-import { Parcelas } from "@/features/financas/components/Parcelas";
-import { Trilha } from "@/features/financas/components/Trilha";
-import { financasConfigurado, getFinancasDb } from "@/features/financas/db";
-import {
-  listarEventos,
-  listarNotas,
-  listarPagamentos,
-  listarParcelas,
-} from "@/features/financas/queries";
+import { redirect } from "next/navigation";
+import { checkAdmin, requireAdmin } from "@/lib/admin/requireAdmin";
+import { AbasFinanceiro } from "@/features/casa/components/AbasFinanceiro";
 
-// Dinheiro de agora, lido a cada request.
+// Dado da família, lido a cada request; nunca em cache compartilhado.
 export const dynamic = "force-dynamic";
 
 type Props = { searchParams: Promise<{ aba?: string }> };
 
-export default async function FinancasPage({ searchParams }: Props) {
-  // Antes de qualquer query: sem sessão ou sem a seção, o banco não é tocado.
-  await requireAdmin("financas");
+const ACORDO = "/admin/financas/acordo-4trip";
 
+export default async function DadosFinanceirosPage({ searchParams }: Props) {
   const { aba } = await searchParams;
-  const ativa = aba === "parcelas" ? "parcelas" : "notas";
-  const agora = new Date();
+  // Link antigo do acordo (`?aba=notas|parcelas`) segue para a rota nova.
+  const destinoAcordo =
+    aba === "notas" || aba === "parcelas" ? `${ACORDO}?aba=${aba}` : ACORDO;
 
-  let dados: Awaited<ReturnType<typeof carregar>> | null = null;
-  let erro: string | null = null;
-  if (!financasConfigurado()) {
-    erro = "Banco não configurado (FINANCAS_DATABASE_URL, papel financas_app).";
-  } else {
-    try {
-      dados = await carregar();
-    } catch {
-      erro = "Não foi possível ler os dados financeiros agora.";
-    }
-  }
+  // Ordem (spec §3), antes de qualquer query: sem sessão → login; dono →
+  // renderiza; quem só tem o acordo → redirect sem revelar esta página;
+  // o resto → 403 (o requireAdmin("financas") decide os dois últimos).
+  const casa = await checkAdmin("casa");
+  if (!casa.ok) await requireAdmin("financas");
+  if (!casa.ok || destinoAcordo !== ACORDO) redirect(destinoAcordo);
 
   return (
     <div data-largura="ampla" className="flex flex-col gap-4 p-4">
@@ -43,53 +29,12 @@ export default async function FinancasPage({ searchParams }: Props) {
         <Link href="/admin" className="text-xs underline underline-offset-4">
           ← Admin
         </Link>
-        <h1 className="text-xl font-semibold">Finanças</h1>
-        <nav aria-label="Abas" className="flex gap-2 text-sm">
-          {(
-            [
-              ["notas", "Notas"],
-              ["parcelas", "Parcelas"],
-            ] as const
-          ).map(([slug, rotulo]) => (
-            <Link
-              key={slug}
-              href={`/admin/financas?aba=${slug}`}
-              aria-current={ativa === slug ? "page" : undefined}
-              className={`rounded-md border px-3 py-1 ${ativa === slug ? "bg-muted font-semibold" : ""}`}
-            >
-              {rotulo}
-            </Link>
-          ))}
-        </nav>
+        <AbasFinanceiro ativa="casa" />
+        <h1 className="text-xl font-semibold">Dados financeiros</h1>
       </header>
-
-      {erro && <Aviso>{erro}</Aviso>}
-      {dados && (
-        <>
-          {ativa === "notas" ? (
-            <Notas notas={dados.notas} agora={agora} />
-          ) : (
-            <Parcelas
-              parcelas={dados.parcelas}
-              pagamentos={dados.pagamentos}
-              notas={dados.notas}
-              agora={agora}
-            />
-          )}
-          <Trilha eventos={dados.eventos} />
-        </>
-      )}
+      <p className="text-muted-foreground text-sm">
+        Os relatórios entram aqui assim que a primeira carga estiver no banco.
+      </p>
     </div>
   );
-}
-
-async function carregar() {
-  const db = getFinancasDb();
-  const [notas, parcelas, pagamentos, eventos] = await Promise.all([
-    listarNotas(db.query),
-    listarParcelas(db.query),
-    listarPagamentos(db.query),
-    listarEventos(db.query, 20),
-  ]);
-  return { notas, parcelas, pagamentos, eventos };
 }

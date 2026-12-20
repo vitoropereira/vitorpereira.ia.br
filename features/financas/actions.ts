@@ -81,7 +81,7 @@ async function executar<S>(
     return falha(500, "Não foi possível gravar agora.");
   }
 
-  revalidatePath("/admin/financas");
+  revalidatePath("/admin/financas/acordo-4trip");
   return { ok: true };
 }
 
