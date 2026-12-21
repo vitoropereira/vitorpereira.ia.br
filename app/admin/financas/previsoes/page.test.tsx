@@ -172,9 +172,12 @@ describe("/admin/financas/previsoes — dono", () => {
     await pagina("2026-01' or 1=1 --");
     const q = () =>
       db().chamadas.filter((c) => /v_orcamento_linha/.test(c.text));
+    // os alertas também leem o mês corrente: o mês da tela é a primeira leitura
+    expect(q().map((c) => c.params)).not.toContainEqual(["2026-01"]);
     expect(q()[0].params).toEqual(["2026-12"]);
+    const antes = q().length;
     await pagina("2027-01");
-    expect(q()[1].params).toEqual(["2027-01"]);
+    expect(q()[antes].params).toEqual(["2027-01"]);
   });
 
   it("mostra a tabela com previsto, realizado, '—' sem carga, sobra e avisos", async () => {

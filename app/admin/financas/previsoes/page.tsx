@@ -16,6 +16,8 @@ import {
   PrevisoesLancadas,
 } from "@/features/casa/components/Previsoes";
 import { casaConfigurado, getCasaDb } from "@/features/casa/db";
+import { lerAlertas } from "@/features/casa/alertas";
+import { Alertas } from "@/features/casa/components/Alertas";
 import { conciliar, lerOrcamento, montarMes } from "@/features/casa/orcamento";
 import { lerPrevisoes } from "@/features/casa/previsoes";
 
@@ -48,6 +50,7 @@ export default async function PrevisoesPage({
       <Aviso>Não foi possível ler o orçamento agora.</Aviso>
     ) : (
       <>
+        <Alertas alertas={dados.alertas} />
         <SeletorMes
           meses={dados.orcamento.meses}
           mes={dados.orcamento.mes}
@@ -106,6 +109,7 @@ async function ler(mes: string | undefined) {
     return {
       previsoes: await lerPrevisoes(q),
       orcamento: await lerOrcamento(q, mes),
+      alertas: await lerAlertas(q),
     };
   } catch {
     return "erro" as const;
