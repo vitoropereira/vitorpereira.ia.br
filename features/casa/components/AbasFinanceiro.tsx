@@ -5,7 +5,7 @@ import Link from "next/link";
 // rótulo da outra aba.
 const ABAS = [
   ["casa", "Dados financeiros", "/admin/financas"],
-  ["previsoes", "Previsões", "/admin/financas/previsoes"],
+  ["previsoes", "Orçamento", "/admin/financas/previsoes"],
   ["acordo", "Acordo 4trip", "/admin/financas/acordo-4trip"],
 ] as const;
 

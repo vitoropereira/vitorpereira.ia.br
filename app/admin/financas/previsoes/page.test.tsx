@@ -28,6 +28,24 @@ vi.mock("@/features/casa/db", () => ({
 import PrevisoesPage from "./page";
 
 const db = () => estado.db as FakeDb;
+const linhaOrc = (
+  grupo: string,
+  descricao: string,
+  previsto: string,
+  realizado: string | null,
+  categoria_id: string | null,
+  certeza = "confirmada",
+) => ({
+  grupo,
+  descricao,
+  previsto,
+  realizado,
+  categoria_id,
+  recorrencia_id: null,
+  sugerido: previsto,
+  certeza,
+  editado: false,
+});
 const comUsuario = (email: string | null) =>
   getUser.mockResolvedValue({
     data: { user: email ? { email } : null },
@@ -72,45 +90,34 @@ const rotas: Parameters<typeof criarFakeDb>[0] = [
       },
     ],
   ],
-  // Projeção (P7): mesmo texto de view, rota por colunas. jan/27 com
-  // receita provável e parcelas acima de 10%.
+  // Orçamento do mês (views da 0007), mês corrente dez/26.
   [
-    /receita_nao_confirmada/,
-    [
-      {
-        mes: "2027-01",
-        receita: "10000",
-        receita_nao_confirmada: "2000",
-        contas: "4000",
-        parcelas: "1500",
-        guardar: "600",
-        livre: "3900",
-        livre_sem_incerta: "1900",
-      },
-      {
-        mes: "2027-02",
-        receita: "8000",
-        receita_nao_confirmada: "0",
-        contas: "4000",
-        parcelas: "500",
-        guardar: "600",
-        livre: "2900",
-        livre_sem_incerta: "2900",
-      },
-    ],
+    /v_orcamento_mes/,
+    ["2026-08", "2026-09", "2026-10", "2026-11", "2026-12", "2027-01"].map(
+      (mes) => ({
+        mes,
+        tem_extrato: mes <= "2026-12",
+        tem_fatura: mes <= "2026-11",
+      }),
+    ),
   ],
-  [/v_gasto_costume/, [{ costume: "3000", meses: 3 }]],
   [
-    /alerta_regra/,
-    [
-      {
-        tipo: "parcelas_acima_pct_receita",
-        ativa: true,
-        parametros: { limite_pct: 10 },
-      },
-    ],
+    /v_orcamento_linha/,
+    (p: unknown[]) =>
+      p[0] === "2027-01"
+        ? [
+            linhaOrc("entrada", "Salário teste", "5000", null, "cat-1"),
+            linhaOrc("entrada", "Bico teste", "2000", null, "cat-2", "incerta"),
+            linhaOrc("fixa", "Aluguel teste", "1800", null, "cat-3"),
+            linhaOrc("parcela", "Parcelas de cartão", "300", null, null),
+            linhaOrc("variavel", "Mercado teste", "1200", null, "cat-4"),
+          ]
+        : [
+            linhaOrc("entrada", "Salário teste", "5000", "5000", "cat-1"),
+            linhaOrc("fixa", "Aluguel teste", "1800", "1800", "cat-3"),
+            linhaOrc("variavel", "Mercado teste", "1000", null, "cat-4"),
+          ],
   ],
-  [/v_projecao_caixa/, [{ mes: "2027-01" }, { mes: "2027-02" }]],
 ];
 
 beforeEach(() => {
@@ -121,8 +128,11 @@ beforeEach(() => {
   vi.stubEnv("CASA_OWNER_EMAIL", "dono@y.com");
   vi.stubEnv("CASA_DATABASE_URL", "postgres://fake");
   estado.db = criarFakeDb(rotas);
+  vi.useFakeTimers({ toFake: ["Date"] });
+  vi.setSystemTime(new Date("2026-12-20T12:00:00Z"));
 });
 afterEach(() => {
+  vi.useRealTimers();
   vi.unstubAllEnvs();
   getUser.mockReset();
 });
@@ -136,51 +146,84 @@ describe("/admin/financas/previsoes — resistência (0 queries)", () => {
     ["x@y.com", "FORBIDDEN"],
   ])("%s → %s", async (email, erro) => {
     comUsuario(email);
-    await expect(PrevisoesPage()).rejects.toThrow(erro);
+    await expect(pagina()).rejects.toThrow(erro);
     expect(db().chamadas).toHaveLength(0);
   });
 });
 
+const pagina = (mes?: string) =>
+  PrevisoesPage({ searchParams: Promise.resolve(mes ? { mes } : {}) });
+
 describe("/admin/financas/previsoes — dono", () => {
-  it("mostra guardar, saldo, formulário com o horizonte e a lista", async () => {
+  it("abre no mês corrente, com a janela de 3 meses antes e o horizonte", async () => {
     comUsuario("dono@y.com");
-    const html = renderToStaticMarkup(await PrevisoesPage());
-    expect(html).toContain('aria-current="page"');
-    expect(html).toContain("Previsões");
-    expect(html).toContain('value="600"');
-    expect(html).toMatch(/R\$\s1\.234,50 em 20\/12\/2026 \(informado\)/);
-    expect(html).toContain('<option value="2027-01"');
-    expect(html).toContain("todo mês desde jan/27");
-    expect(html).toContain("de fev/27 a abr/27");
-    expect(html).toContain("(a confirmar)");
-    expect(html).not.toContain("Acordo 4trip</h1>");
+    const html = renderToStaticMarkup(await pagina());
+    expect(html).toContain("Orçamento do mês");
+    expect(html).toContain("Orçamento de dezembro de 2026");
+    expect(html).not.toContain(">ago/26<");
+    expect(html).toContain("set/26");
+    expect(html).toContain("dez/26 · atual");
+    const q = db().chamadas.find((c) => /v_orcamento_linha/.test(c.text))!;
+    expect(q.params).toEqual(["2026-12"]);
   });
 
-  it("mostra quanto posso gastar, costume e os alertas (P7)", async () => {
+  it("mês da URL fora da lista (ou injetado) cai no corrente; dentro, vale", async () => {
     comUsuario("dono@y.com");
-    const html = renderToStaticMarkup(await PrevisoesPage());
-    expect(html).toContain("Quanto posso gastar");
-    expect(html).toMatch(/R\$\s3\.900,00/);
-    expect(html).toMatch(
-      /Gasto de costume \(R\$\s3\.000,00, média dos 3 últimos meses\)/,
-    );
+    await pagina("2026-01' or 1=1 --");
+    const q = () =>
+      db().chamadas.filter((c) => /v_orcamento_linha/.test(c.text));
+    expect(q()[0].params).toEqual(["2026-12"]);
+    await pagina("2027-01");
+    expect(q()[1].params).toEqual(["2027-01"]);
+  });
+
+  it("mostra a tabela com previsto, realizado, '—' sem carga, sobra e avisos", async () => {
+    comUsuario("dono@y.com");
+    const html = renderToStaticMarkup(await pagina("2027-01"));
+    for (const t of [
+      "Entradas",
+      "Fixas",
+      "Parcelas de cartão",
+      "Variáveis",
+      "Guardar",
+      "Sobra",
+    ])
+      expect(html).toContain(t);
+    // 7000 − 1800 − 300 − 1200 − guardar 600 = 3100
+    expect(html).toMatch(/R\$\s3\.100,00/);
+    expect(html).toContain("(a informar)");
+    expect(html).toContain("das entradas ainda são incertos");
+    expect(html).toContain('name="valor_receita_cat-1"');
+    expect(html).toContain('name="teto_cat-4"');
+    expect(html).toContain('<option value="2027-01"');
+  });
+
+  it("mês fechado: diferença e sobra realizada; exceções e guardar recolhidos", async () => {
+    comUsuario("dono@y.com");
+    const html = renderToStaticMarkup(await pagina("2026-12"));
+    // variável sem realizado (sem fatura) → a sobra realizada fica "—"
+    expect(html).toContain("—");
     expect(html).toContain(
-      "Em 1 de 2 meses sobra menos que o seu gasto de costume",
+      "<summary>Exceções (IPVA, viagem, avulso)</summary>",
     );
-    expect(html).toContain("jan/27 conta com receita não confirmada");
-    expect(html).toContain("jan/27: parcelas de cartão levam 15% da receita");
+    expect(html).toContain("<summary>Guardar e saldo em conta</summary>");
+    expect(html).toContain('value="600"');
+    expect(html).toMatch(/R\$\s1\.234,50 em 20\/12\/2026 \(informado\)/);
+    expect(html).toContain("todo mês desde jan/27");
+    expect(html).not.toContain("Acordo 4trip</h1>");
+    expect(html).not.toContain("Quanto posso gastar");
   });
 
   it("sem env avisa; erro do banco vira mensagem genérica", async () => {
     comUsuario("dono@y.com");
     vi.stubEnv("CASA_DATABASE_URL", "");
-    expect(renderToStaticMarkup(await PrevisoesPage())).toContain(
+    expect(renderToStaticMarkup(await pagina())).toContain(
       "Banco não configurado",
     );
     vi.stubEnv("CASA_DATABASE_URL", "postgres://fake");
-    estado.db = criarFakeDb(rotas, { falharEm: /recorrencia/ });
-    const html = renderToStaticMarkup(await PrevisoesPage());
-    expect(html).toContain("Não foi possível ler as previsões agora.");
+    estado.db = criarFakeDb(rotas, { falharEm: /v_orcamento_linha/ });
+    const html = renderToStaticMarkup(await pagina());
+    expect(html).toContain("Não foi possível ler o orçamento agora.");
     expect(html).not.toContain("falha simulada");
   });
 });

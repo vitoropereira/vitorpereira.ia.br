@@ -13,6 +13,7 @@ import {
   registrarEvento,
   type NovoEvento,
 } from "./previsoes";
+import { confirmarValor, gravarTeto } from "./orcamento";
 import * as v from "./validacao";
 
 export type Resultado =
@@ -33,7 +34,9 @@ type Aplicado = Omit<NovoEvento, "ator_email">;
 async function executar<S>(
   fd: FormData,
   schema: ZodType<S>,
-  aplicar: (q: Query, dados: S) => Promise<Aplicado | null>,
+  // Uma gravação ou várias (o form do orçamento salva o mês inteiro de uma
+  // vez): cada uma vira um evento, tudo na mesma transação.
+  aplicar: (q: Query, dados: S) => Promise<Aplicado | Aplicado[] | null>,
 ): Promise<Resultado> {
   const admin = await requireAdminApi("casa");
   if (admin instanceof Response) {
@@ -51,7 +54,8 @@ async function executar<S>(
   try {
     const aplicado = await getCasaDb().transaction(async (q) => {
       const r = await aplicar(q, dados.data);
-      if (r) await registrarEvento(q, { ...r, ator_email: admin.email });
+      for (const e of r == null ? [] : Array.isArray(r) ? r : [r])
+        await registrarEvento(q, { ...e, ator_email: admin.email });
       return r;
     });
     if (!aplicado) return falha(404, "Registro não encontrado.");
@@ -133,5 +137,60 @@ export async function salvarSaldo(
       antes: null,
       depois: { data: r.data, saldo: d.saldo, fonte: "manual" },
     };
+  });
+}
+
+// Teto das variáveis do mês: um upsert por categoria preenchida.
+export async function salvarTetos(
+  _p: Resultado | null,
+  fd: FormData,
+): Promise<Resultado> {
+  return executar(fd, v.tetos, async (q, d) => {
+    const feitos: Aplicado[] = [];
+    for (const i of d.itens) {
+      const r = await gravarTeto(q, d.competencia, i.categoria_id, i.teto);
+      if (!r) return null;
+      feitos.push({
+        tabela: "orcamento",
+        registro_id: r.id,
+        acao: r.antes == null ? "criar" : "editar",
+        antes: r.antes == null ? null : { teto: r.antes },
+        depois: {
+          competencia: d.competencia,
+          categoria_id: i.categoria_id,
+          teto: r.depois,
+        },
+      });
+    }
+    return feitos;
+  });
+}
+
+// Valor confirmado de entradas e fixas: recorrência com a categoria, só no
+// mês ou daqui em diante. Substitui a sugestão do histórico na leitura.
+export async function confirmarValores(
+  _p: Resultado | null,
+  fd: FormData,
+): Promise<Resultado> {
+  return executar(fd, v.valores, async (q, d) => {
+    const feitos: Aplicado[] = [];
+    for (const i of d.itens) {
+      const r = await confirmarValor(q, {
+        tipo: i.tipo,
+        categoriaId: i.categoria_id,
+        valor: i.valor,
+        inicio: d.inicio,
+        fim: d.fim,
+      });
+      if (!r) return null;
+      feitos.push({
+        tabela: "recorrencia",
+        registro_id: r.id,
+        acao: "criar",
+        antes: null,
+        depois: { ...i, inicio: d.inicio, fim: d.fim, descricao: r.descricao },
+      });
+    }
+    return feitos;
   });
 }

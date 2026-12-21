@@ -4,24 +4,31 @@ import { checkAdmin, requireAdmin } from "@/lib/admin/requireAdmin";
 import { Aviso } from "@/features/social-metrics/components/SaudeColeta";
 import { AbasFinanceiro } from "@/features/casa/components/AbasFinanceiro";
 import {
+  AjustarEntradasFixas,
+  AjustarTetos,
+  Recolhido,
+  SeletorMes,
+  TabelaMes,
+} from "@/features/casa/components/Orcamento";
+import {
   GuardarESaldo,
   LancarPrevisao,
   PrevisoesLancadas,
 } from "@/features/casa/components/Previsoes";
 import { casaConfigurado, getCasaDb } from "@/features/casa/db";
+import { lerOrcamento, montarMes } from "@/features/casa/orcamento";
 import { lerPrevisoes } from "@/features/casa/previsoes";
-import { lerProjecao } from "@/features/casa/projecao";
-import {
-  Alertas,
-  QuantoPossoGastar,
-} from "@/features/casa/components/QuantoPossoGastar";
 
 // Dado da família, lido a cada request; nunca em cache compartilhado.
 export const dynamic = "force-dynamic";
 
 const ACORDO = "/admin/financas/acordo-4trip";
 
-export default async function PrevisoesPage() {
+export default async function PrevisoesPage({
+  searchParams,
+}: {
+  searchParams: Promise<{ mes?: string }>;
+}) {
   // Mesma guarda do Dados financeiros, antes de qualquer query: sem sessão →
   // login; só o acordo → redirect sem revelar esta página; resto → 403.
   const casa = await checkAdmin("casa");
@@ -30,22 +37,45 @@ export default async function PrevisoesPage() {
     redirect(ACORDO);
   }
 
-  const dados = casaConfigurado() ? await ler() : null;
+  // O mês da URL só vira parâmetro de query depois de achado na lista do banco.
+  const { mes } = await searchParams;
+  const dados = casaConfigurado() ? await ler(mes) : null;
   const conteudo =
     dados == null ? (
       <Aviso>Banco não configurado (CASA_DATABASE_URL, papel casa_app).</Aviso>
     ) : dados === "erro" ? (
       // Sem detalhe: a mensagem do pg pode citar dado.
-      <Aviso>Não foi possível ler as previsões agora.</Aviso>
+      <Aviso>Não foi possível ler o orçamento agora.</Aviso>
     ) : (
       <>
-        <div className="grid gap-4 lg:grid-cols-[2fr_1fr]">
-          <QuantoPossoGastar projecao={dados.projecao} />
-          <Alertas projecao={dados.projecao} />
-        </div>
-        <GuardarESaldo dados={dados} />
-        <LancarPrevisao horizonte={dados.horizonte} />
-        <PrevisoesLancadas previsoes={dados.previsoes} />
+        <SeletorMes
+          meses={dados.orcamento.meses}
+          mes={dados.orcamento.mes}
+          atual={dados.orcamento.atual}
+        />
+        <TabelaMes
+          mes={dados.orcamento.mes}
+          montado={montarMes(dados.orcamento.linhas, dados.previsoes.guardar)}
+        />
+        <AjustarEntradasFixas
+          mes={dados.orcamento.mes}
+          linhas={dados.orcamento.linhas}
+        />
+        <AjustarTetos
+          mes={dados.orcamento.mes}
+          linhas={dados.orcamento.linhas}
+        />
+        <Recolhido titulo="Exceções (IPVA, viagem, avulso)">
+          <LancarPrevisao
+            horizonte={dados.orcamento.meses
+              .map((m) => m.mes)
+              .filter((m) => m >= dados.orcamento.atual)}
+          />
+          <PrevisoesLancadas previsoes={dados.previsoes.previsoes} />
+        </Recolhido>
+        <Recolhido titulo="Guardar e saldo em conta">
+          <GuardarESaldo dados={dados.previsoes} />
+        </Recolhido>
       </>
     );
 
@@ -56,17 +86,22 @@ export default async function PrevisoesPage() {
           ← Admin
         </Link>
         <AbasFinanceiro ativa="previsoes" />
-        <h1 className="text-2xl font-semibold tracking-tight">Previsões</h1>
+        <h1 className="text-2xl font-semibold tracking-tight">
+          Orçamento do mês
+        </h1>
       </header>
       {conteudo}
     </div>
   );
 }
 
-async function ler() {
+async function ler(mes: string | undefined) {
   try {
     const q = getCasaDb().query;
-    return { ...(await lerPrevisoes(q)), projecao: await lerProjecao(q) };
+    return {
+      previsoes: await lerPrevisoes(q),
+      orcamento: await lerOrcamento(q, mes),
+    };
   } catch {
     return "erro" as const;
   }
