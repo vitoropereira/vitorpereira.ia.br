@@ -39,6 +39,7 @@ export type DadosOrcamento = {
   mes: string;
   atual: string; // mês corrente (São Paulo)
   linhas: Linha[];
+  linhasPorMes: Record<string, Linha[]>;
   base: BaseConciliacao;
 };
 
@@ -81,14 +82,31 @@ export async function lerOrcamento(
   pedido: string | undefined,
   atual = mesAtual(),
 ): Promise<DadosOrcamento> {
-  const ms = await q<{
-    mes: string;
-    tem_extrato: boolean;
-    tem_fatura: boolean;
-  }>(
-    `select to_char(competencia, 'YYYY-MM') as mes, tem_extrato, tem_fatura
-       from casa_fin.v_orcamento_mes order by competencia`,
-  );
+  // A view custa o mesmo para um mês ou para todos: uma leitura só serve à
+  // tela e aos alertas.
+  const [ms, ls] = await Promise.all([
+    q<{ mes: string; tem_extrato: boolean; tem_fatura: boolean }>(
+      `select to_char(competencia, 'YYYY-MM') as mes, tem_extrato, tem_fatura
+         from casa_fin.v_orcamento_mes order by competencia`,
+    ),
+    q<{
+      mes: string;
+      grupo: Grupo;
+      categoria_id: string | null;
+      recorrencia_id: string | null;
+      descricao: string;
+      previsto: string;
+      sugerido: string | null;
+      certeza: Linha["certeza"];
+      editado: boolean;
+      realizado: string | null;
+    }>(
+      `select to_char(competencia, 'YYYY-MM') as mes, grupo, categoria_id, recorrencia_id,
+              descricao, previsto, sugerido, certeza, editado, realizado
+         from casa_fin.v_orcamento_linha
+        order by competencia, previsto desc, descricao`,
+    ),
+  ]);
   const { meses, mes } = escolherMes(
     ms.rows.map((r) => ({
       mes: r.mes,
@@ -98,29 +116,9 @@ export async function lerOrcamento(
     pedido,
     atual,
   );
-  const ls = await q<{
-    grupo: Grupo;
-    categoria_id: string | null;
-    recorrencia_id: string | null;
-    descricao: string;
-    previsto: string;
-    sugerido: string | null;
-    certeza: Linha["certeza"];
-    editado: boolean;
-    realizado: string | null;
-  }>(
-    `select grupo, categoria_id, recorrencia_id, descricao, previsto, sugerido, certeza,
-            editado, realizado
-       from casa_fin.v_orcamento_linha
-      where competencia = to_date($1, 'YYYY-MM')
-      order by previsto desc, descricao`,
-    [mes],
-  );
-  return {
-    meses,
-    mes,
-    atual,
-    linhas: ls.rows.map((r) => ({
+  const linhasPorMes: Record<string, Linha[]> = {};
+  for (const r of ls.rows)
+    (linhasPorMes[r.mes] ??= []).push({
       grupo: r.grupo,
       categoriaId: r.categoria_id,
       recorrenciaId: r.recorrencia_id,
@@ -130,7 +128,13 @@ export async function lerOrcamento(
       certeza: r.certeza,
       editado: r.editado,
       realizado: n(r.realizado),
-    })),
+    });
+  return {
+    meses,
+    mes,
+    atual,
+    linhas: linhasPorMes[mes] ?? [],
+    linhasPorMes,
     base: await lerBaseConciliacao(q, mes),
   };
 }
@@ -166,7 +170,7 @@ export type BaseConciliacao = {
 
 const TOL_PADRAO = { pct: 0.01, min: 5, janela: 5 };
 
-async function lerBaseConciliacao(
+export async function lerBaseConciliacao(
   q: Query,
   mes: string,
 ): Promise<BaseConciliacao> {

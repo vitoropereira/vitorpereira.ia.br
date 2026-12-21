@@ -15,6 +15,8 @@ import {
 
 // Dinheiro de agora, lido a cada request.
 export const dynamic = "force-dynamic";
+// Junto do banco (sa-east-1): em iad1 cada consulta cruza o continente.
+export const preferredRegion = "gru1";
 
 type Props = { searchParams: Promise<{ aba?: string }> };
 

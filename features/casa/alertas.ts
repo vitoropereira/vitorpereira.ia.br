@@ -1,12 +1,13 @@
 import { brl } from "@/features/financas/components/formato";
 import type { Query } from "./db";
 import { mesCurto } from "./parametros";
+import { lerGuardar } from "./previsoes";
 import {
   conciliar,
+  lerBaseConciliacao,
   lerOrcamento,
-  mesAtual,
   montarMes,
-  type Grupo,
+  type DadosOrcamento,
   type Linha,
   type Situacao,
   chaveLinha,
@@ -59,45 +60,31 @@ export function alertas(
   return out;
 }
 
-export async function lerAlertas(q: Query, atual = mesAtual()) {
-  const o = await lerOrcamento(q, atual, atual);
+// Alertas do mês corrente a partir do orçamento já lido; só relê a base da
+// conciliação quando a tela está em outro mês.
+export async function alertasDe(
+  q: Query,
+  o: DadosOrcamento,
+  guardar: number,
+): Promise<Alerta[]> {
   // Pior sobra prevista dos meses seguintes, pela mesma conta da tela.
-  const { rows } = await q<{
-    mes: string;
-    grupo: Grupo;
-    previsto: string;
-    realizado: string | null;
-    certeza: Linha["certeza"];
-  }>(
-    `select to_char(competencia, 'YYYY-MM') as mes, grupo, previsto, realizado, certeza
-       from casa_fin.v_orcamento_linha
-      where competencia > to_date($1, 'YYYY-MM')`,
-    [o.mes],
-  );
-  const par = await q<{ valor: string | null }>(
-    `select valor #>> '{}' as valor from casa_fin.parametro where chave = 'guardar_por_mes'`,
-  );
-  const guardar = Number(par.rows[0]?.valor ?? 0);
-  const porMes = new Map<string, Linha[]>();
-  for (const r of rows)
-    porMes.set(r.mes, [
-      ...(porMes.get(r.mes) ?? []),
-      {
-        grupo: r.grupo,
-        categoriaId: null,
-        recorrenciaId: null,
-        descricao: "",
-        previsto: Number(r.previsto),
-        sugerido: null,
-        certeza: r.certeza,
-        editado: false,
-        realizado: r.realizado == null ? null : Number(r.realizado),
-      },
-    ]);
   let pior: PiorMes = null;
-  for (const [mes, ls] of porMes) {
+  for (const [mes, ls] of Object.entries(o.linhasPorMes)) {
+    if (mes <= o.atual) continue;
     const livre = montarMes(ls, guardar).sobra.previsto;
     if (livre < 0 && (!pior || livre < pior.livre)) pior = { mes, livre };
   }
-  return alertas(o.linhas, conciliar(o.mes, o.linhas, o.base), pior);
+  const linhas = o.linhasPorMes[o.atual] ?? [];
+  const base =
+    o.mes === o.atual ? o.base : await lerBaseConciliacao(q, o.atual);
+  return alertas(linhas, conciliar(o.atual, linhas, base), pior);
+}
+
+// Para o selo do /admin, que não tem o orçamento em mãos.
+export async function lerAlertas(q: Query): Promise<Alerta[]> {
+  const [o, guardar] = await Promise.all([
+    lerOrcamento(q, undefined),
+    lerGuardar(q),
+  ]);
+  return alertasDe(q, o, guardar);
 }
