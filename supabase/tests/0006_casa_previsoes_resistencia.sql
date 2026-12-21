@@ -73,12 +73,14 @@ declare r record; c record; pp numeric;
 begin
   -- parcelas: A 100 em 2000-02 (sobra a 4/4); B 2×50 em 2000-02 e 2000-03; C sai.
   select coalesce(sum(valor), 0) into pp from casa_fin.v_parcela_projetada
-   where competencia = '2000-02-01';
+   where cartao_conta_id = '00000000-0000-0000-0000-0000000000d1' and competencia = '2000-02-01';
   if pp <> 200 then raise exception 'FALHA parcelas 2000-02: %', pp; end if;
   select coalesce(sum(valor), 0) into pp from casa_fin.v_parcela_projetada
-   where competencia = '2000-03-01';
+   where cartao_conta_id = '00000000-0000-0000-0000-0000000000d1' and competencia = '2000-03-01';
   if pp <> 100 then raise exception 'FALHA parcelas 2000-03: %', pp; end if;
-  if exists (select 1 from casa_fin.v_parcela_projetada where competencia between '2000-04-01' and '2000-12-01') then
+  -- Só o cartão sintético: em produção há parcelas reais de 2026 em diante.
+  if exists (select 1 from casa_fin.v_parcela_projetada
+              where cartao_conta_id = '00000000-0000-0000-0000-0000000000d1' and competencia >= '2000-04-01') then
     raise exception 'FALHA: parcela projetada depois do fim (ou o estorno não saiu)';
   end if;
 
