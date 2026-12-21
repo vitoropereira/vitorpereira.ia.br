@@ -43,6 +43,27 @@ const F1 = "11111111-1111-1111-1111-111111111111";
 const F2 = "22222222-2222-2222-2222-222222222222";
 
 // Dados sintéticos: nenhum valor ou nome real.
+const item = (
+  fatura: string,
+  descricao: string,
+  valor: string,
+  extra: Record<string, unknown> = {},
+) => ({
+  fatura_id: fatura,
+  data: "2000-02-03",
+  descricao,
+  parcela_atual: null,
+  parcela_total: null,
+  valor,
+  mae: "Categoria Teste",
+  sub: null,
+  pessoa: null,
+  centro_custo: "casa",
+  final: "0000",
+  pista: null,
+  essencialidade: 5,
+  ...extra,
+});
 const rotas: Parameters<typeof criarFakeDb>[0] = [
   [
     /from casa_fin\.v_cartao_mes m/,
@@ -52,77 +73,95 @@ const rotas: Parameters<typeof criarFakeDb>[0] = [
     ],
   ],
   [
-    /where competencia in/,
-    [
-      {
-        mes: "2000-02",
-        consumo: "90.00",
-        a_pagar: "95.00",
-        encargos: "1.50",
-        divida_futura: "300.00",
-      },
-      {
-        mes: "2000-01",
-        consumo: "100.00",
-        a_pagar: "100.00",
-        encargos: "2.00",
-        divida_futura: "320.00",
-      },
-    ],
-  ],
-  [/min\(vencimento\)/, [{ vencimento: "2000-03-07" }]],
-  [
-    /essencialidade as faixa/,
-    [
-      { faixa: 5, total: "60.00" },
-      { faixa: 1, total: "20.00" },
-      { faixa: null, total: "10.00" },
-    ],
-  ],
-  [/'Sem categoria'\) as nome/, [{ nome: "Categoria Teste", total: "70.00" }]],
-  [
     /from casa_fin\.fatura f\s+join casa_fin\.cartao_conta/,
     [
       {
         id: F1,
+        cartao_conta_id: "cc-A",
         apelido: "Cartão A",
         papel: "trabalho",
+        papel_desde: "1999-01-01",
+        mes: "2000-02",
+        vencimento: "2000-02-07",
         total_pagar: "50.00",
         consumo: "45.00",
-        vencimento: "2000-03-07",
+        juros: "1.50",
+        multa: "0",
         limite_total: "1000.00",
         limite_usado: "950.00",
         saldo_aberto: "200.00",
-        granularidade: "itens",
-        anterior: "40.00",
       },
       {
         id: F2,
+        cartao_conta_id: "cc-B",
         apelido: "Cartão B",
         papel: null,
+        papel_desde: "1999-01-01",
+        mes: "2000-02",
+        vencimento: "2000-02-07",
         total_pagar: "45.00",
         consumo: "45.00",
-        vencimento: "2000-03-10",
+        juros: "0",
+        multa: "0",
         limite_total: null,
         limite_usado: null,
         saldo_aberto: null,
-        granularidade: "itens",
-        anterior: null,
+      },
+      {
+        id: "f-ant",
+        cartao_conta_id: "cc-A",
+        apelido: "Cartão A",
+        papel: "trabalho",
+        papel_desde: "1999-01-01",
+        mes: "2000-01",
+        vencimento: "2000-01-07",
+        total_pagar: "100.00",
+        consumo: "100.00",
+        juros: "0",
+        multa: "0",
+        limite_total: null,
+        limite_usado: null,
+        saldo_aberto: "320.00",
       },
     ],
   ],
   [
-    /where i\.fatura_id/,
-    (p: unknown[]) => [
-      {
-        data: "2000-02-03",
-        descricao: `LOJA DA FATURA ${p[0] === F2 ? "B" : "A"}`,
+    /from casa_fin\.v_item i\s+left join casa_fin\.categoria c on c\.id = i\.categoria_id\s+left join casa_fin\.categoria m on m\.id = c\.pai_id\s+left join casa_fin\.pessoa/,
+    [
+      item(F1, "LOJA DA FATURA A", "45.00", {
         parcela_atual: 2,
         parcela_total: 6,
-        valor: "45.00",
-        categoria: "Categoria Teste",
-        pessoa: null,
         essencialidade: 1,
+        mae: "🕵️ Não sei",
+        pista: "PISTA SINTÉTICA",
+      }),
+      item(F2, "LOJA DA FATURA B", "45.00", { pessoa: "Pessoa Teste" }),
+    ],
+  ],
+  [
+    /group by 1, 2/,
+    [{ cartao_conta_id: "cc-A", mae: "Categoria Teste", total: "100.00" }],
+  ],
+  [
+    /from casa_fin\.insight/,
+    [
+      {
+        escopo: "consolidado",
+        fatura_id: null,
+        tipo: "atencao",
+        tom: "alerta",
+        titulo: "Atenção sintética",
+        valor_rotulo: "R$ 1",
+        corpo_md: "corpo com **negrito** <script>x</script>",
+      },
+      {
+        escopo: "consolidado",
+        fatura_id: null,
+        tipo: "recomendacao",
+        tom: null,
+        titulo: null,
+        valor_rotulo: null,
+        corpo_md: "Sugestão sintética",
       },
     ],
   ],
@@ -221,27 +260,42 @@ describe("/admin/financas — resistência", () => {
 });
 
 describe("/admin/financas — conteúdo", () => {
-  it("A6: o dono vê o Consolidado do último mês, com as abas", async () => {
+  it("A6: o dono vê o relatório consolidado do último mês, com as abas", async () => {
     comUsuario("Dono@Y.com");
     const html = renderToStaticMarkup(await DadosFinanceirosPage(props()));
     expect(html).toContain("Dados financeiros");
     expect(html).toContain('href="/admin/financas/acordo-4trip"');
     expect(html).toContain("fevereiro de 2000");
     expect(html).toContain("parcial");
+    expect(html).toContain("Consolidado da casa");
+    // cabeçalho: soma das faturas a pagar, juros e consumo
+    expect(html).toContain("R$\u00a095,00");
+    expect(html).toContain("R$\u00a01,50");
     expect(html).toContain("R$\u00a090,00");
-    expect(html).toContain("↓ R$\u00a010,00 (−10%) contra jan/00");
-    expect(html).toContain("vence 07/03");
-    expect(html).toContain("cortável (faixas 1 e 2) R$\u00a020,00");
     expect(html).toContain("Categoria Teste");
+    expect(html).toContain("PISTA SINTÉTICA");
+    expect(html).toContain("Atenção sintética");
+    expect(html).toContain("Sugestão sintética");
     expect(db().chamadas.some((c) => c.params.includes("2000-02-01"))).toBe(
       true,
     );
   });
 
+  it("texto do relatório só ganha negrito: HTML do banco sai escapado", async () => {
+    comUsuario("dono@y.com");
+    const html = renderToStaticMarkup(await DadosFinanceirosPage(props()));
+    expect(html).toContain("<strong>negrito</strong>");
+    expect(html).not.toContain("<script>x</script>");
+    expect(html).toContain("&lt;script&gt;");
+  });
+
   it("mês sem essencialidade calculada diz isso em vez de 100% não classificável", async () => {
     comUsuario("dono@y.com");
     estado.db = criarFakeDb([
-      [/essencialidade as faixa/, [{ faixa: null, total: "90.00" }]],
+      [
+        /left join casa_fin\.pessoa/,
+        [item(F1, "LOJA X", "45.00", { essencialidade: null })],
+      ],
       ...rotas!,
     ]);
     const html = renderToStaticMarkup(await DadosFinanceirosPage(props()));
@@ -264,16 +318,16 @@ describe("/admin/financas — conteúdo", () => {
     expect(params).toContain("2000-02-01");
   });
 
-  it("Por fatura: escolhe a 1ª fatura com itens e lista os lançamentos", async () => {
+  it("Por fatura: sem cartão na URL abre a 1ª fatura e seus lançamentos", async () => {
     comUsuario("dono@y.com");
     const html = renderToStaticMarkup(
       await DadosFinanceirosPage(props("fatura", { mes: "2000-02" })),
     );
     expect(html).toContain("LOJA DA FATURA A");
+    expect(html).not.toContain("LOJA DA FATURA B");
     expect(html).toContain("2/6");
-    expect(html).toContain("Sem dono");
-    expect(html).toContain("95%");
-    expect(html).toContain("regra do cartão: trabalho");
+    expect(html).toContain("95,0%");
+    expect(html).toContain("Fora da regra do cartão");
     expect(html).toContain(`aba=fatura&amp;cartao=${F2}`);
   });
 
@@ -283,6 +337,7 @@ describe("/admin/financas — conteúdo", () => {
       await DadosFinanceirosPage(props("fatura", { cartao: F2 })),
     );
     expect(html).toContain("LOJA DA FATURA B");
+    expect(html).not.toContain("LOJA DA FATURA A");
     html = renderToStaticMarkup(
       await DadosFinanceirosPage(props("fatura", { cartao: "x' or 1=1" })),
     );

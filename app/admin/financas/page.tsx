@@ -3,8 +3,8 @@ import { redirect } from "next/navigation";
 import { checkAdmin, requireAdmin } from "@/lib/admin/requireAdmin";
 import { Aviso } from "@/features/social-metrics/components/SaudeColeta";
 import { AbasFinanceiro } from "@/features/casa/components/AbasFinanceiro";
-import { Consolidado } from "@/features/casa/components/Consolidado";
-import { PorFatura } from "@/features/casa/components/PorFatura";
+import { Lancamentos } from "@/features/casa/components/Lancamentos";
+import { Relatorio } from "@/features/casa/components/Relatorio";
 import { casaConfigurado, getCasaDb } from "@/features/casa/db";
 import { CORES_FAIXA } from "@/features/casa/faixas";
 import {
@@ -14,12 +14,8 @@ import {
   mesLongo,
   type Aba,
 } from "@/features/casa/parametros";
-import {
-  lerConsolidado,
-  listarFaturas,
-  listarItens,
-  listarMeses,
-} from "@/features/casa/queries";
+import { lerMes, listarMeses } from "@/features/casa/queries";
+import { montarRelatorio } from "@/features/casa/relatorio";
 
 // Dado da família, lido a cada request; nunca em cache compartilhado.
 export const dynamic = "force-dynamic";
@@ -144,36 +140,48 @@ async function carregar(sp: { aba?: string; mes?: string; cartao?: string }) {
     </nav>
   );
 
-  let visao: React.ReactNode;
-  if (p.aba === "fatura") {
-    const faturas = await listarFaturas(q, p.mes);
-    const escolhida =
-      faturas.find((f) => f.id === p.cartao) ??
-      faturas.find((f) => f.granularidade === "itens") ??
-      faturas[0] ??
-      null;
-    const itens =
-      escolhida?.granularidade === "itens"
-        ? await listarItens(q, escolhida.id)
-        : [];
-    visao = (
-      <PorFatura
-        faturas={faturas}
-        escolhida={escolhida}
-        itens={itens}
-        mes={p.mes}
-        mesAnterior={mesAnterior}
-      />
-    );
-  } else {
-    visao = (
-      <Consolidado
-        dados={await lerConsolidado(q, p.mes)}
-        mes={p.mes}
-        mesAnterior={mesAnterior}
-      />
-    );
-  }
+  const dados = await lerMes(q, p.mes, mesAnterior);
+  const escolhida =
+    p.aba === "fatura"
+      ? (dados.faturas.find((f) => f.id === p.cartao) ?? dados.faturas[0])
+      : null;
+  const relatorio = montarRelatorio({
+    ...dados,
+    mes: p.mes,
+    mesAnterior,
+    faturaId: escolhida?.id ?? null,
+  });
+  const visao = (
+    <div className="flex flex-col gap-5">
+      {p.aba === "fatura" && dados.faturas.length > 0 && (
+        <nav
+          aria-label="Cartões"
+          className="bg-card flex w-fit flex-wrap gap-1 rounded-lg border p-1 text-sm"
+        >
+          {dados.faturas.map((f) => (
+            <Link
+              key={f.id}
+              href={href({ mes: p.mes, aba: "fatura", cartao: f.id })}
+              aria-current={f.id === escolhida?.id ? "page" : undefined}
+              className={`rounded-md px-3 py-1 ${f.id === escolhida?.id ? "bg-muted font-semibold" : "text-muted-foreground"}`}
+            >
+              {f.apelido}
+            </Link>
+          ))}
+        </nav>
+      )}
+      {relatorio ? (
+        <Relatorio r={relatorio} mes={p.mes} mesAnterior={mesAnterior} />
+      ) : (
+        <p className="text-muted-foreground text-sm">Sem fatura neste mês.</p>
+      )}
+      {escolhida && (
+        <Lancamentos
+          itens={dados.itens.filter((i) => i.faturaId === escolhida.id)}
+        />
+      )}
+    </div>
+  );
 
   const conteudo = (
     <>
