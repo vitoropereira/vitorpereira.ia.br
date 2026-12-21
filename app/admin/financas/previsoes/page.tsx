@@ -10,6 +10,11 @@ import {
 } from "@/features/casa/components/Previsoes";
 import { casaConfigurado, getCasaDb } from "@/features/casa/db";
 import { lerPrevisoes } from "@/features/casa/previsoes";
+import { lerProjecao } from "@/features/casa/projecao";
+import {
+  Alertas,
+  QuantoPossoGastar,
+} from "@/features/casa/components/QuantoPossoGastar";
 
 // Dado da família, lido a cada request; nunca em cache compartilhado.
 export const dynamic = "force-dynamic";
@@ -34,6 +39,10 @@ export default async function PrevisoesPage() {
       <Aviso>Não foi possível ler as previsões agora.</Aviso>
     ) : (
       <>
+        <div className="grid gap-4 lg:grid-cols-[2fr_1fr]">
+          <QuantoPossoGastar projecao={dados.projecao} />
+          <Alertas projecao={dados.projecao} />
+        </div>
         <GuardarESaldo dados={dados} />
         <LancarPrevisao horizonte={dados.horizonte} />
         <PrevisoesLancadas previsoes={dados.previsoes} />
@@ -56,7 +65,8 @@ export default async function PrevisoesPage() {
 
 async function ler() {
   try {
-    return await lerPrevisoes(getCasaDb().query);
+    const q = getCasaDb().query;
+    return { ...(await lerPrevisoes(q)), projecao: await lerProjecao(q) };
   } catch {
     return "erro" as const;
   }
