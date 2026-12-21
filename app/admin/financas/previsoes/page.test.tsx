@@ -103,20 +103,20 @@ const rotas: Parameters<typeof criarFakeDb>[0] = [
   ],
   [
     /v_orcamento_linha/,
-    (p: unknown[]) =>
-      p[0] === "2027-01"
-        ? [
-            linhaOrc("entrada", "Salário teste", "5000", null, "cat-1"),
-            linhaOrc("entrada", "Bico teste", "2000", null, "cat-2", "incerta"),
-            linhaOrc("fixa", "Aluguel teste", "1800", null, "cat-3"),
-            linhaOrc("parcela", "Parcelas de cartão", "300", null, null),
-            linhaOrc("variavel", "Mercado teste", "1200", null, "cat-4"),
-          ]
-        : [
-            linhaOrc("entrada", "Salário teste", "5000", "5000", "cat-1"),
-            linhaOrc("fixa", "Aluguel teste", "1800", "1800", "cat-3"),
-            linhaOrc("variavel", "Mercado teste", "1000", null, "cat-4"),
-          ],
+    [
+      ...[
+        linhaOrc("entrada", "Salário teste", "5000", "5000", "cat-1"),
+        linhaOrc("fixa", "Aluguel teste", "1800", "1800", "cat-3"),
+        linhaOrc("variavel", "Mercado teste", "1000", null, "cat-4"),
+      ].map((l) => ({ ...l, mes: "2026-12" })),
+      ...[
+        linhaOrc("entrada", "Salário teste", "5000", null, "cat-1"),
+        linhaOrc("entrada", "Bico teste", "2000", null, "cat-2", "incerta"),
+        linhaOrc("fixa", "Aluguel teste", "1800", null, "cat-3"),
+        linhaOrc("parcela", "Parcelas de cartão", "300", null, null),
+        linhaOrc("variavel", "Mercado teste", "1200", null, "cat-4"),
+      ].map((l) => ({ ...l, mes: "2027-01" })),
+    ],
   ],
 ];
 
@@ -163,21 +163,45 @@ describe("/admin/financas/previsoes — dono", () => {
     expect(html).not.toContain(">ago/26<");
     expect(html).toContain("set/26");
     expect(html).toContain("dez/26 · atual");
-    const q = db().chamadas.find((c) => /v_orcamento_linha/.test(c.text))!;
-    expect(q.params).toEqual(["2026-12"]);
+    // uma leitura da view serve à tela e aos alertas
+    expect(
+      db().chamadas.filter((c) => /v_orcamento_linha/.test(c.text)),
+    ).toHaveLength(1);
   });
 
   it("mês da URL fora da lista (ou injetado) cai no corrente; dentro, vale", async () => {
     comUsuario("dono@y.com");
-    await pagina("2026-01' or 1=1 --");
-    const q = () =>
-      db().chamadas.filter((c) => /v_orcamento_linha/.test(c.text));
-    // os alertas também leem o mês corrente: o mês da tela é a primeira leitura
-    expect(q().map((c) => c.params)).not.toContainEqual(["2026-01"]);
-    expect(q()[0].params).toEqual(["2026-12"]);
-    const antes = q().length;
-    await pagina("2027-01");
-    expect(q()[antes].params).toEqual(["2027-01"]);
+    const invalido = renderToStaticMarkup(await pagina("2026-01' or 1=1 --"));
+    expect(invalido).toContain("Orçamento de dezembro de 2026");
+    expect(JSON.stringify(db().chamadas)).not.toContain("1=1");
+    const valido = renderToStaticMarkup(await pagina("2027-01"));
+    expect(valido).toContain("Orçamento de janeiro de 2027");
+  });
+
+  it("alertas são do mês corrente mesmo com a tela em outro mês", async () => {
+    comUsuario("dono@y.com");
+    estado.db = criarFakeDb([
+      [
+        /v_orcamento_linha/,
+        [
+          {
+            ...linhaOrc("variavel", "Mercado teste", "1000", "1500", "cat-4"),
+            mes: "2026-12",
+          },
+          {
+            ...linhaOrc("fixa", "Aluguel teste", "1800", null, "cat-3"),
+            mes: "2027-01",
+          },
+        ],
+      ],
+      ...rotas,
+    ]);
+    for (const mes of ["2026-12", "2027-01"]) {
+      const html = renderToStaticMarkup(await pagina(mes));
+      expect(html).toContain("Alertas de agora (2)");
+      expect(html).toContain("passou do teto");
+      expect(html).toContain("<strong>jan/27</strong> o previsto não fecha");
+    }
   });
 
   it("mostra a tabela com previsto, realizado, '—' sem carga, sobra e avisos", async () => {

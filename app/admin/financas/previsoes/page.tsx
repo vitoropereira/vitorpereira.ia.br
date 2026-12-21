@@ -16,7 +16,7 @@ import {
   PrevisoesLancadas,
 } from "@/features/casa/components/Previsoes";
 import { casaConfigurado, getCasaDb } from "@/features/casa/db";
-import { lerAlertas } from "@/features/casa/alertas";
+import { alertasDe } from "@/features/casa/alertas";
 import { Alertas } from "@/features/casa/components/Alertas";
 import { conciliar, lerOrcamento, montarMes } from "@/features/casa/orcamento";
 import { lerPrevisoes } from "@/features/casa/previsoes";
@@ -106,10 +106,14 @@ export default async function PrevisoesPage({
 async function ler(mes: string | undefined) {
   try {
     const q = getCasaDb().query;
+    const [previsoes, orcamento] = await Promise.all([
+      lerPrevisoes(q),
+      lerOrcamento(q, mes),
+    ]);
     return {
-      previsoes: await lerPrevisoes(q),
-      orcamento: await lerOrcamento(q, mes),
-      alertas: await lerAlertas(q),
+      previsoes,
+      orcamento,
+      alertas: await alertasDe(q, orcamento, previsoes.guardar),
     };
   } catch {
     return "erro" as const;

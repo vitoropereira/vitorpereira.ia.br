@@ -30,33 +30,40 @@ export type DadosPrevisoes = {
 const COLUNAS = `id, tipo, descricao, valor,
   to_char(inicio, 'YYYY-MM') as inicio, to_char(fim, 'YYYY-MM') as fim, certeza`;
 
-export async function lerPrevisoes(q: Query): Promise<DadosPrevisoes> {
-  const prev = await q<Omit<Previsao, "valor"> & { valor: string }>(
-    `select ${COLUNAS} from casa_fin.recorrencia
-      where ativa and contrato_id is null
-      order by inicio, tipo desc, descricao`,
-  );
-  const par = await q<{ valor: string | null }>(
+export async function lerGuardar(q: Query): Promise<number> {
+  const { rows } = await q<{ valor: string | null }>(
     `select valor #>> '{}' as valor from casa_fin.parametro where chave = 'guardar_por_mes'`,
   );
-  // Último saldo de cada conta corrente/pagamento, de qualquer fonte.
-  const contas = await q<{
-    id: string;
-    apelido: string;
-    saldo: string | null;
-    data: string | null;
-    fonte: string | null;
-  }>(
-    `select c.id, c.apelido, s.saldo, to_char(s.data, 'YYYY-MM-DD') as data, s.fonte
+  return Number(rows[0]?.valor ?? 0);
+}
+
+export async function lerPrevisoes(q: Query): Promise<DadosPrevisoes> {
+  const [prev, guardar, contas] = await Promise.all([
+    q<Omit<Previsao, "valor"> & { valor: string }>(
+      `select ${COLUNAS} from casa_fin.recorrencia
+      where ativa and contrato_id is null
+      order by inicio, tipo desc, descricao`,
+    ),
+    lerGuardar(q),
+    // Último saldo de cada conta corrente/pagamento, de qualquer fonte.
+    q<{
+      id: string;
+      apelido: string;
+      saldo: string | null;
+      data: string | null;
+      fonte: string | null;
+    }>(
+      `select c.id, c.apelido, s.saldo, to_char(s.data, 'YYYY-MM-DD') as data, s.fonte
        from casa_fin.conta c
        left join lateral (select saldo, data, fonte from casa_fin.conta_saldo
                            where conta_id = c.id order by data desc limit 1) s on true
       where c.ativa and c.tipo in ('corrente', 'pagamento')
       order by c.tipo, c.apelido`,
-  );
+    ),
+  ]);
   return {
     previsoes: prev.rows.map((r) => ({ ...r, valor: Number(r.valor) })),
-    guardar: Number(par.rows[0]?.valor ?? 0),
+    guardar,
     contas: contas.rows.map((r) => ({
       ...r,
       saldo: r.saldo == null ? null : Number(r.saldo),
