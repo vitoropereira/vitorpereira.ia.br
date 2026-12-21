@@ -14,7 +14,7 @@ const data = z
 
 // Aceita "1.234,56", "1234.56" e "1.234". O form é BRL: ponto sozinho em grupos
 // de 3 dígitos é milhar (1234), não decimal (1,234).
-const lerDinheiro = (v: unknown) => {
+export const lerDinheiro = (v: unknown) => {
   if (typeof v !== "string") return v;
   const t = v.trim();
   if (t === "") return NaN;

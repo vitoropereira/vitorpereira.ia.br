@@ -5,10 +5,11 @@ import Link from "next/link";
 // rótulo da outra aba.
 const ABAS = [
   ["casa", "Dados financeiros", "/admin/financas"],
+  ["previsoes", "Previsões", "/admin/financas/previsoes"],
   ["acordo", "Acordo 4trip", "/admin/financas/acordo-4trip"],
 ] as const;
 
-export function AbasFinanceiro({ ativa }: { ativa: "casa" | "acordo" }) {
+export function AbasFinanceiro({ ativa }: { ativa: (typeof ABAS)[number][0] }) {
   return (
     <nav
       aria-label="Seções financeiras"
