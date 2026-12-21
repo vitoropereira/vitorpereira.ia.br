@@ -25,8 +25,6 @@ export type DadosPrevisoes = {
   previsoes: Previsao[];
   guardar: number;
   contas: ContaSaldo[];
-  // meses do horizonte (AAAA-MM), a partir do seguinte ao último carregado
-  horizonte: string[];
 };
 
 const COLUNAS = `id, tipo, descricao, valor,
@@ -56,9 +54,6 @@ export async function lerPrevisoes(q: Query): Promise<DadosPrevisoes> {
       where c.ativa and c.tipo in ('corrente', 'pagamento')
       order by c.tipo, c.apelido`,
   );
-  const hz = await q<{ mes: string }>(
-    `select to_char(competencia, 'YYYY-MM') as mes from casa_fin.v_projecao_caixa order by competencia`,
-  );
   return {
     previsoes: prev.rows.map((r) => ({ ...r, valor: Number(r.valor) })),
     guardar: Number(par.rows[0]?.valor ?? 0),
@@ -66,7 +61,6 @@ export async function lerPrevisoes(q: Query): Promise<DadosPrevisoes> {
       ...r,
       saldo: r.saldo == null ? null : Number(r.saldo),
     })),
-    horizonte: hz.rows.map((r) => r.mes),
   };
 }
 
@@ -130,7 +124,7 @@ export async function gravarSaldo(q: Query, contaId: string, saldo: number) {
 }
 
 export type NovoEvento = {
-  tabela: "recorrencia" | "parametro" | "conta_saldo";
+  tabela: "recorrencia" | "parametro" | "conta_saldo" | "orcamento";
   registro_id: string | null; // null = parâmetro (chave text, sem uuid)
   chave?: string;
   acao: "criar" | "remover" | "editar";

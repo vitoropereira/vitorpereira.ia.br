@@ -9,7 +9,6 @@ import {
 } from "../actions";
 import { mesCurto } from "../parametros";
 import type { DadosPrevisoes, Previsao } from "../previsoes";
-import { Secao } from "./Pecas";
 
 const rotulo = "text-muted-foreground flex flex-col gap-1 text-xs";
 
@@ -21,10 +20,11 @@ export function quando(p: Previsao): string {
 
 export function GuardarESaldo({ dados }: { dados: DadosPrevisoes }) {
   return (
-    <Secao
-      titulo="Guardar e saldo"
-      sub="O que você quer guardar sai do livre de cada mês. O saldo em conta é o ponto de partida do caixa."
-    >
+    <div className="flex flex-col gap-3">
+      <p className="text-muted-foreground text-xs">
+        O que você quer guardar sai da sobra de cada mês. O saldo em conta é o
+        ponto de partida do caixa.
+      </p>
       <FormAcao action={salvarGuardar} rotulo="Salvar">
         <label className={rotulo}>
           Guardar por mês (R$)
@@ -63,19 +63,20 @@ export function GuardarESaldo({ dados }: { dados: DadosPrevisoes }) {
           ))}
         </ul>
       )}
-    </Secao>
+    </div>
   );
 }
 
 export function LancarPrevisao({ horizonte }: { horizonte: string[] }) {
   return (
-    <Secao
-      titulo="Lançar previsão"
-      sub="Receita ou despesa que ainda vai acontecer. Parcelas de cartão já entram sozinhas."
-    >
+    <div className="flex flex-col gap-3">
+      <p className="text-muted-foreground text-xs">
+        Só para o que foge do comum (IPVA, viagem, um avulso). Entradas, fixas,
+        parcelas e variáveis já entram sozinhas.
+      </p>
       <FormAcao
         action={lancarPrevisao}
-        rotulo="Adicionar previsão"
+        rotulo="Adicionar exceção"
         className="group flex flex-wrap items-end gap-3"
       >
         <label className={rotulo}>
@@ -140,17 +141,16 @@ export function LancarPrevisao({ horizonte }: { horizonte: string[] }) {
           Confirmada
         </label>
       </FormAcao>
-    </Secao>
+    </div>
   );
 }
 
 export function PrevisoesLancadas({ previsoes }: { previsoes: Previsao[] }) {
   return (
-    <Secao titulo="Previsões lançadas">
+    <div className="flex flex-col gap-3">
+      <h3 className="text-sm font-medium">Lançados à mão</h3>
       {previsoes.length === 0 ? (
-        <p className="text-muted-foreground text-sm">
-          Nenhuma previsão lançada ainda.
-        </p>
+        <p className="text-muted-foreground text-sm">Nada lançado à mão.</p>
       ) : (
         <table className="w-full text-sm">
           <thead className="text-muted-foreground text-left text-xs">
@@ -198,6 +198,6 @@ export function PrevisoesLancadas({ previsoes }: { previsoes: Previsao[] }) {
           </tbody>
         </table>
       )}
-    </Secao>
+    </div>
   );
 }

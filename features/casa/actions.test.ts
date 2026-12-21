@@ -15,13 +15,16 @@ vi.mock("next/cache", () => ({ revalidatePath }));
 vi.mock("./db", () => ({ getCasaDb: () => estado.db }));
 
 import {
+  confirmarValores,
   lancarPrevisao,
   removerPrevisao,
   salvarGuardar,
   salvarSaldo,
+  salvarTetos,
 } from "./actions";
 
 const ID = "3f1c2b4e-1111-4222-8333-444455556666";
+const CAT = "9a8b7c6d-1111-4222-8333-444455556666";
 const db = () => estado.db as FakeDb;
 const comUsuario = (email: string | null) =>
   getUser.mockResolvedValue({
@@ -62,6 +65,14 @@ beforeEach(() => {
     [/update casa_fin\.recorrencia set ativa = false/, [{ id: ID }]],
     [/update casa_fin\.parametro/, [{ antes: "0", depois: "600" }]],
     [/insert into casa_fin\.conta_saldo/, [{ data: "2026-12-20" }]],
+    [
+      /insert into casa_fin\.orcamento/,
+      [{ id: ID, antes: null, depois: "700.00" }],
+    ],
+    [
+      /insert into casa_fin\.recorrencia \(tipo, descricao, valor, inicio, fim, certeza, categoria_id\)/,
+      [{ id: ID, descricao: "categoria teste" }],
+    ],
   ]);
 });
 afterEach(() => {
@@ -78,6 +89,26 @@ const acoes = [
     "salvarSaldo",
     () => salvarSaldo(null, form({ conta_id: ID, saldo: "100" })),
   ],
+  [
+    "salvarTetos",
+    () =>
+      salvarTetos(
+        null,
+        form({ competencia: "2027-01", [`teto_${CAT}`]: "700" }),
+      ),
+  ],
+  [
+    "confirmarValores",
+    () =>
+      confirmarValores(
+        null,
+        form({
+          competencia: "2027-01",
+          ate: "mes",
+          [`valor_receita_${CAT}`]: "9000",
+        }),
+      ),
+  ],
 ] as const;
 
 describe("Previsões — resistência: quem não é o dono não gera query", () => {
@@ -86,7 +117,7 @@ describe("Previsões — resistência: quem não é o dono não gera query", () 
     ["socio@y.com", 403],
     ["root@y.com", 403],
     ["outro@y.com", 403], // listado em casa, mas não é o CASA_OWNER_EMAIL
-  ])("%s → %i nas 4 actions, 0 queries", async (email, status) => {
+  ])("%s → %i nas 6 actions, 0 queries", async (email, status) => {
     comUsuario(email);
     for (const [, acao] of acoes) {
       const r = await acao();
@@ -201,5 +232,123 @@ describe("Previsões — o dono grava, com trilha na mesma transação", () => {
     expect(a).toMatchObject({ status: 403 });
     expect(b).toMatchObject({ status: 500 });
     expect(JSON.stringify([a, b])).not.toContain("sensível");
+  });
+});
+
+describe("Orçamento do mês — tetos e valores confirmados", () => {
+  it("tetos: um upsert por campo preenchido, só competência, categoria e teto; um evento cada", async () => {
+    comUsuario("dono@y.com");
+    const r = await salvarTetos(
+      null,
+      form({
+        competencia: "2027-01",
+        [`teto_${CAT}`]: "1.200,50",
+        [`teto_${ID}`]: "",
+        faixa_essencialidade: "3",
+        ator_email: "forjado@x.com",
+      }),
+    );
+    expect(r).toEqual({ ok: true });
+    expect(db().transacoes).toBe(1);
+    const ins = db().chamadas.filter((c) => /casa_fin\.orcamento/.test(c.text));
+    expect(ins).toHaveLength(1);
+    expect(ins[0].text).toMatch(
+      /insert into casa_fin\.orcamento \(competencia, categoria_id, teto\)/,
+    );
+    expect(ins[0].text).toMatch(/do update set teto = excluded\.teto/);
+    expect(ins[0].params).toEqual(["2027-01-01", CAT, 1200.5]);
+    const ev = db().chamadas.filter((c) => /casa_fin\.evento/.test(c.text));
+    expect(ev).toHaveLength(1);
+    expect(ev[0].params[0]).toBe("orcamento");
+    expect(ev[0].params[4]).toBe("dono@y.com");
+    expect(JSON.stringify(db().chamadas)).not.toContain("forjado");
+    expect(revalidatePath).toHaveBeenCalledWith("/admin/financas/previsoes");
+  });
+
+  it("tetos: nada preenchido, categoria que não é uuid ou valor negativo = 400 sem query", async () => {
+    comUsuario("dono@y.com");
+    const casos: Record<string, string>[] = [
+      { competencia: "2027-01", [`teto_${CAT}`]: " " },
+      { competencia: "2027-01", "teto_1 or 1=1": "10" },
+      { competencia: "2027-01", [`teto_${CAT}`]: "-5" },
+      { competencia: "2027-13", [`teto_${CAT}`]: "5" },
+    ];
+    for (const f of casos)
+      expect(await salvarTetos(null, form(f))).toMatchObject({ status: 400 });
+    expect(db().chamadas).toHaveLength(0);
+  });
+
+  it("valores: recorrência com categoria, confirmada, só no mês ou daqui em diante", async () => {
+    comUsuario("dono@y.com");
+    expect(
+      await confirmarValores(
+        null,
+        form({
+          competencia: "2027-01",
+          ate: "mes",
+          [`valor_receita_${CAT}`]: "9.000",
+          [`valor_despesa_${ID}`]: "3.400",
+          certeza: "provavel",
+          contrato_id: ID,
+        }),
+      ),
+    ).toEqual({ ok: true });
+    const ins = db().chamadas.filter((c) =>
+      /into casa_fin\.recorrencia/.test(c.text),
+    );
+    expect(ins.map((c) => c.params)).toEqual([
+      ["receita", 9000, "2027-01-01", "2027-01-01", CAT],
+      ["despesa", 3400, "2027-01-01", "2027-01-01", ID],
+    ]);
+    expect(ins[0].text).toContain("'confirmada'");
+    expect(ins[0].text).not.toMatch(/contrato_id/);
+    expect(
+      db().chamadas.filter((c) => /casa_fin\.evento/.test(c.text)),
+    ).toHaveLength(2);
+
+    estado.db = criarFakeDb([
+      [/into casa_fin\.recorrencia/, [{ id: ID, descricao: "x" }]],
+    ]);
+    await confirmarValores(
+      null,
+      form({
+        competencia: "2027-01",
+        ate: "diante",
+        [`valor_despesa_${CAT}`]: "10",
+      }),
+    );
+    expect(db().chamadas[0].params).toEqual([
+      "despesa",
+      10,
+      "2027-01-01",
+      null,
+      CAT,
+    ]);
+  });
+
+  it("valores: categoria inexistente = 404 e nada gravado de trilha; tipo forjado = 400", async () => {
+    comUsuario("dono@y.com");
+    estado.db = criarFakeDb([]);
+    expect(
+      await confirmarValores(
+        null,
+        form({
+          competencia: "2027-01",
+          ate: "mes",
+          [`valor_receita_${CAT}`]: "10",
+        }),
+      ),
+    ).toMatchObject({ status: 404 });
+    expect(db().chamadas.some((c) => /evento/.test(c.text))).toBe(false);
+    expect(
+      await confirmarValores(
+        null,
+        form({
+          competencia: "2027-01",
+          ate: "mes",
+          [`valor_ativa_${CAT}`]: "10",
+        }),
+      ),
+    ).toMatchObject({ status: 400 });
   });
 });

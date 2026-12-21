@@ -76,3 +76,79 @@ export const saldo = z.object({
     z.number("Saldo inválido").finite().min(-1e9).max(1e9),
   ),
 });
+
+// ---------------------------------------------------------------------------
+// Orçamento do mês: um form com um campo por linha (`teto_<categoria>` ou
+// `valor_<tipo>_<categoria>`). Campo vazio = não mexe. A chave do campo só
+// vira dado depois de passar no uuid; nada além de categoria e valor chega ao
+// banco.
+
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+const preenchidos = (raw: unknown, prefixo: string) =>
+  Object.entries((raw ?? {}) as Record<string, unknown>)
+    .filter(
+      ([k, v]) =>
+        k.startsWith(prefixo) && typeof v === "string" && v.trim() !== "",
+    )
+    .map(([k, v]) => [k.slice(prefixo.length), v] as const);
+
+export const tetos = z.preprocess(
+  (raw) => ({
+    competencia: (raw as Record<string, unknown>)?.competencia,
+    itens: preenchidos(raw, "teto_").map(([categoria_id, teto]) => ({
+      categoria_id,
+      teto,
+    })),
+  }),
+  z.object({
+    competencia: mes.transform((m) => `${m}-01`),
+    itens: z
+      .array(
+        z.object({
+          categoria_id: z.string().regex(UUID, "Categoria inválida"),
+          teto: z.preprocess(
+            lerDinheiro,
+            z
+              .number("Valor inválido")
+              .min(0, "Não pode ser negativo")
+              .max(1e9, "Valor alto demais"),
+          ),
+        }),
+      )
+      .min(1, "Preencha ao menos um teto")
+      .max(200),
+  }),
+);
+
+export const valores = z.preprocess(
+  (raw) => ({
+    competencia: (raw as Record<string, unknown>)?.competencia,
+    ate: (raw as Record<string, unknown>)?.ate,
+    itens: preenchidos(raw, "valor_").map(([chave, valor]) => ({
+      tipo: chave.split("_")[0],
+      categoria_id: chave.split("_").slice(1).join("_"),
+      valor,
+    })),
+  }),
+  z
+    .object({
+      competencia: mes,
+      ate: z.enum(["mes", "diante"], "Escolha até quando vale"),
+      itens: z
+        .array(
+          z.object({
+            tipo: z.enum(["receita", "despesa"], "Tipo inválido"),
+            categoria_id: z.string().regex(UUID, "Categoria inválida"),
+            valor: valorPositivo,
+          }),
+        )
+        .min(1, "Preencha ao menos um valor")
+        .max(100),
+    })
+    .transform((d) => ({
+      inicio: `${d.competencia}-01`,
+      fim: d.ate === "mes" ? `${d.competencia}-01` : null,
+      itens: d.itens,
+    })),
+);
