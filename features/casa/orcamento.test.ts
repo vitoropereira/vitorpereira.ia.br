@@ -1,8 +1,10 @@
 import { describe, expect, it } from "vitest";
 import {
+  conciliar,
   escolherMes,
   mesAtual,
   montarMes,
+  type BaseConciliacao,
   type Linha,
   type MesOrcamento,
 } from "./orcamento";
@@ -156,5 +158,94 @@ describe("montarMes", () => {
     );
     expect(m.sobra.previsto).toBe(200);
     expect(m.excecoes).toHaveLength(1);
+  });
+});
+
+describe("conciliar", () => {
+  const base = (p: Partial<BaseConciliacao> = {}): BaseConciliacao => ({
+    carregadoAte: "2027-01-20",
+    tol: { pct: 0.01, min: 5, janela: 5 },
+    diaTipico: {},
+    excecoes: {},
+    ...p,
+  });
+  const fixa = (realizado: number | null) =>
+    linha({ grupo: "fixa", categoriaId: "alug", previsto: 3300, realizado });
+
+  it("pago dentro da tolerância, parcial abaixo dela", () => {
+    expect(conciliar("2027-01", [fixa(3296)], base())["fixa-alug"].status).toBe(
+      "ok",
+    );
+    expect(conciliar("2027-01", [fixa(1000)], base())["fixa-alug"].status).toBe(
+      "parcial",
+    );
+  });
+
+  it("sem lançamento: atrasado só quando a carga passou do dia típico + janela", () => {
+    const b = (ate: string) =>
+      base({ carregadoAte: ate, diaTipico: { "despesa:alug": 10 } });
+    expect(
+      conciliar("2027-01", [fixa(0)], b("2027-01-14"))["fixa-alug"].status,
+    ).toBe("pendente");
+    expect(
+      conciliar("2027-01", [fixa(0)], b("2027-01-15"))["fixa-alug"].status,
+    ).toBe("atrasado");
+  });
+
+  it("sem dia típico, só perto do fim do mês", () => {
+    expect(
+      conciliar("2027-01", [fixa(0)], base({ carregadoAte: "2027-01-20" }))[
+        "fixa-alug"
+      ].status,
+    ).toBe("pendente");
+    expect(
+      conciliar("2027-01", [fixa(0)], base({ carregadoAte: "2027-01-26" }))[
+        "fixa-alug"
+      ].status,
+    ).toBe("atrasado");
+  });
+
+  it("sem carga do mês (— ou carga de outro mês), sem status", () => {
+    expect(conciliar("2027-01", [fixa(null)], base())).toEqual({});
+    expect(
+      conciliar("2027-01", [fixa(0)], base({ carregadoAte: null })),
+    ).toEqual({});
+  });
+
+  it("exceção: candidato único é pago, vários ficam a conferir", () => {
+    const ipva = linha({
+      grupo: "excecao_saida",
+      recorrenciaId: "r1",
+      previsto: 900,
+    });
+    const um = base({
+      excecoes: {
+        r1: { dia: null, candidatos: 1, data: "2027-01-12", onde: "Magie" },
+      },
+    });
+    expect(conciliar("2027-01", [ipva], um)["excecao_saida-r1"]).toEqual({
+      status: "ok",
+      nota: "12/01 · Magie",
+    });
+    const dois = base({
+      excecoes: { r1: { dia: null, candidatos: 2, data: null, onde: null } },
+    });
+    expect(conciliar("2027-01", [ipva], dois)["excecao_saida-r1"]).toEqual({
+      status: "pendente",
+      nota: "2 lançamentos parecidos",
+    });
+  });
+
+  it("variável e parcela não ganham status", () => {
+    const l = [
+      linha({
+        grupo: "variavel",
+        categoriaId: "m",
+        previsto: 100,
+        realizado: 0,
+      }),
+      linha({ grupo: "parcela", previsto: 100, realizado: 0 }),
+    ];
+    expect(conciliar("2027-01", l, base())).toEqual({});
   });
 });
