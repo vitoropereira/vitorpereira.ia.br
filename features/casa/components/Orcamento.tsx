@@ -3,7 +3,14 @@ import { FormAcao } from "@/features/financas/components/FormAcao";
 import { campo } from "@/features/financas/components/estilos";
 import { brl } from "@/features/financas/components/formato";
 import { confirmarValores, salvarTetos } from "../actions";
-import type { Bloco, Linha, MesMontado, MesOrcamento } from "../orcamento";
+import {
+  chaveLinha,
+  type Bloco,
+  type Linha,
+  type MesMontado,
+  type MesOrcamento,
+  type Situacao,
+} from "../orcamento";
 import { mesCurto, mesLongo } from "../parametros";
 import { Secao } from "./Pecas";
 
@@ -92,7 +99,30 @@ function Marca({ l }: { l: Linha }) {
   return null;
 }
 
-function Linhas({ bloco }: { bloco: Bloco }) {
+// Status da conciliação ao lado do nome. Entrada fala em receber; o resto, em pagar.
+function Selo({ s, entrada }: { s?: Situacao; entrada: boolean }) {
+  if (!s) return null;
+  const [texto, cor] = {
+    ok: [entrada ? "recebido" : "pago", "text-(--ok)"],
+    parcial: ["parcial", "text-amber-600"],
+    pendente: [entrada ? "a receber" : "a pagar", "text-muted-foreground"],
+    atrasado: [entrada ? "não chegou" : "atrasado", "text-destructive"],
+  }[s.status];
+  return (
+    <span className={`ml-1.5 text-xs ${cor}`}>
+      · {texto}
+      {s.nota && <span className="text-muted-foreground"> ({s.nota})</span>}
+    </span>
+  );
+}
+
+function Linhas({
+  bloco,
+  situacoes,
+}: {
+  bloco: Bloco;
+  situacoes: Record<string, Situacao>;
+}) {
   return (
     <tbody>
       <tr className="border-t">
@@ -117,6 +147,10 @@ function Linhas({ bloco }: { bloco: Bloco }) {
         >
           <td className="py-1.5 pl-3 [overflow-wrap:anywhere]">
             <span className="text-foreground">{l.descricao}</span>
+            <Selo
+              s={situacoes[chaveLinha(l)]}
+              entrada={l.grupo === "entrada"}
+            />
             <Marca l={l} />
           </td>
           <td className={num}>{brl(l.previsto)}</td>
@@ -135,9 +169,11 @@ function Linhas({ bloco }: { bloco: Bloco }) {
 export function TabelaMes({
   mes,
   montado,
+  situacoes = {},
 }: {
   mes: string;
   montado: MesMontado;
+  situacoes?: Record<string, Situacao>;
 }) {
   const { blocos, excecoes, guardar, sobra } = montado;
   return (
@@ -166,7 +202,9 @@ export function TabelaMes({
             </tr>
           </thead>
           {blocos.map((b) =>
-            b.linhas.length > 0 ? <Linhas key={b.id} bloco={b} /> : null,
+            b.linhas.length > 0 ? (
+              <Linhas key={b.id} bloco={b} situacoes={situacoes} />
+            ) : null,
           )}
           {excecoes.length > 0 && (
             <tbody>
@@ -183,6 +221,10 @@ export function TabelaMes({
                 <tr key={l.recorrenciaId} className="text-muted-foreground">
                   <td className="py-1.5 pl-3 [overflow-wrap:anywhere]">
                     <span className="text-foreground">{l.descricao}</span>
+                    <Selo
+                      s={situacoes[chaveLinha(l)]}
+                      entrada={l.grupo === "excecao_entrada"}
+                    />
                   </td>
                   <td className={num}>
                     {l.grupo === "excecao_entrada" ? "+" : "−"}
@@ -230,7 +272,8 @@ export function TabelaMes({
       <p className="text-muted-foreground text-xs">
         Sugestão do histórico: entradas e fixas que se repetem nos últimos meses
         de extrato; tetos pela média dos 3 últimos meses de fatura.
-        &quot;—&quot; = o mês ainda não tem a carga daquela parte.
+        &quot;—&quot; = o mês ainda não tem a carga daquela parte. Atrasado = a
+        carga já passou do dia em que a conta costuma cair e ela não veio.
       </p>
     </Secao>
   );

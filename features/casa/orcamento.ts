@@ -1,5 +1,6 @@
 import { brl } from "@/features/financas/components/formato";
 import type { Query } from "./db";
+import { diaMes } from "./parametros";
 
 // Orçamento do mês: leitura das views da 0007 (a sugestão já vem calculada do
 // banco), a conta da tabela do mês e as duas escritas da tela (teto de
@@ -38,6 +39,7 @@ export type DadosOrcamento = {
   mes: string;
   atual: string; // mês corrente (São Paulo)
   linhas: Linha[];
+  base: BaseConciliacao;
 };
 
 // Mês corrente em São Paulo (a Vercel roda em UTC).
@@ -129,7 +131,205 @@ export async function lerOrcamento(
       editado: r.editado,
       realizado: n(r.realizado),
     })),
+    base: await lerBaseConciliacao(q, mes),
   };
+}
+
+// ---------------------------------------------------------------------------
+// Conciliação enxuta (P8): o status de cada entrada, fixa e exceção, calculado
+// na leitura. Nada é gravado: entradas e fixas já têm o realizado pela
+// categoria; a exceção (sem categoria) procura um lançamento com o mesmo valor.
+
+export type Status = "ok" | "parcial" | "pendente" | "atrasado";
+
+export type Situacao = {
+  status: Status;
+  // exceção: onde o pagamento foi achado ("12/01 · Magie") ou quantos parecidos
+  nota: string | null;
+};
+
+export type BaseConciliacao = {
+  carregadoAte: string | null; // AAAA-MM-DD do último lançamento carregado no mês
+  tol: { pct: number; min: number; janela: number };
+  // dia em que a categoria caiu no último mês com extrato: "receita:<id>"
+  diaTipico: Record<string, number>;
+  excecoes: Record<
+    string,
+    {
+      dia: number | null;
+      candidatos: number;
+      data: string | null;
+      onde: string | null;
+    }
+  >;
+};
+
+const TOL_PADRAO = { pct: 0.01, min: 5, janela: 5 };
+
+async function lerBaseConciliacao(
+  q: Query,
+  mes: string,
+): Promise<BaseConciliacao> {
+  const p = await q<{
+    valor: {
+      tolerancia_pct?: number;
+      tolerancia_min?: number;
+      janela_dias?: number;
+    };
+  }>(`select valor from casa_fin.parametro where chave = 'conciliacao'`);
+  const v = p.rows[0]?.valor ?? {};
+  const tol = {
+    pct: Number(v.tolerancia_pct ?? TOL_PADRAO.pct),
+    min: Number(v.tolerancia_min ?? TOL_PADRAO.min),
+    janela: Number(v.janela_dias ?? TOL_PADRAO.janela),
+  };
+  const ate = await q<{ ate: string | null }>(
+    `select to_char(max(data), 'YYYY-MM-DD') as ate from casa_fin.lancamento
+      where competencia = to_date($1, 'YYYY-MM')
+        and data < (to_date($1, 'YYYY-MM') + interval '1 month')::date -- agendado para depois não conta`,
+    [mes],
+  );
+  const dias = await q<{ chave: string; dia: number }>(
+    `select (case when fluxo = 'receita' then 'receita:' else 'despesa:' end) || categoria_id as chave,
+            max(extract(day from data))::int as dia
+       from casa_fin.v_lancamento
+      where competencia = (select max(competencia) from casa_fin.lancamento
+                            where competencia < to_date($1, 'YYYY-MM'))
+        and categoria_id is not null
+        and (fluxo = 'receita' or (fluxo = 'despesa' and valor < 0))
+      group by 1`,
+    [mes],
+  );
+  // Candidato: mesmo sentido, valor na tolerância, no mês (e a até `janela`
+  // dias do dia previsto, quando há dia). Transferência interna e pagamento de
+  // fatura não contam; a despesa também procura nos itens de fatura.
+  const exc = await q<{
+    id: string;
+    dia: number | null;
+    candidatos: number;
+    data: string | null;
+    onde: string | null;
+  }>(
+    `with r as (
+       select r.id, r.tipo, r.valor, r.dia_do_mes
+         from casa_fin.recorrencia r
+        where r.ativa and r.categoria_id is null
+          and to_date($1, 'YYYY-MM') >= date_trunc('month', r.inicio)::date
+          and (r.fim is null or to_date($1, 'YYYY-MM') <= date_trunc('month', r.fim)::date)
+          and ((extract(year from to_date($1, 'YYYY-MM')) - extract(year from r.inicio)) * 12
+               + extract(month from to_date($1, 'YYYY-MM')) - extract(month from r.inicio))::int
+              % r.intervalo_meses = 0
+     ),
+     cand as (
+       select r.id, l.data, c.apelido as onde
+         from r join casa_fin.v_lancamento l
+           on l.competencia = to_date($1, 'YYYY-MM')
+          and l.fluxo not in ('interno', 'cartao')
+          and sign(l.valor) = case when r.tipo = 'receita' then 1 else -1 end
+          and abs(abs(l.valor) - r.valor) <= greatest(r.valor * $2, $3)
+          and (r.dia_do_mes is null or abs(extract(day from l.data) - r.dia_do_mes) <= $4)
+         join casa_fin.conta c on c.id = l.conta_id
+       union all
+       select r.id, i.data_compra, cc.apelido
+         from r join casa_fin.v_item i
+           on r.tipo = 'despesa' and i.competencia = to_date($1, 'YYYY-MM') and i.valor > 0
+          and abs(i.valor - r.valor) <= greatest(r.valor * $2, $3)
+         join casa_fin.cartao_conta cc on cc.id = i.cartao_conta_id
+     )
+     select r.id, r.dia_do_mes as dia, count(c.id)::int as candidatos,
+            case when count(c.id) = 1 then to_char(min(c.data), 'YYYY-MM-DD') end as data,
+            case when count(c.id) = 1 then min(c.onde) end as onde
+       from r left join cand c on c.id = r.id
+      group by r.id, r.dia_do_mes`,
+    [mes, tol.pct, tol.min, tol.janela],
+  );
+  return {
+    carregadoAte: ate.rows[0]?.ate ?? null,
+    tol,
+    diaTipico: Object.fromEntries(
+      dias.rows.map((r) => [r.chave, Number(r.dia)]),
+    ),
+    excecoes: Object.fromEntries(
+      exc.rows.map((r) => [
+        r.id,
+        {
+          dia: r.dia,
+          candidatos: Number(r.candidatos),
+          data: r.data,
+          onde: r.onde,
+        },
+      ]),
+    ),
+  };
+}
+
+const diasNoMes = (mes: string) => {
+  const [a, m] = mes.split("-").map(Number);
+  return new Date(a, m, 0).getDate();
+};
+
+// Sem o lançamento: só é atraso quando a carga do mês já passou do dia em que
+// ele costuma cair (+ janela). Sem dia conhecido, perto do fim do mês.
+function semLancamento(
+  mes: string,
+  dia: number | null,
+  b: BaseConciliacao,
+): Status {
+  const fim = diasNoMes(mes);
+  const limite =
+    dia != null ? Math.min(dia + b.tol.janela, fim) : fim - b.tol.janela;
+  const ate =
+    b.carregadoAte && b.carregadoAte.startsWith(mes)
+      ? Number(b.carregadoAte.slice(8, 10))
+      : 0;
+  return ate >= limite ? "atrasado" : "pendente";
+}
+
+export const chaveLinha = (l: Linha) =>
+  `${l.grupo}-${l.categoriaId ?? l.recorrenciaId}`;
+
+export function conciliar(
+  mes: string,
+  linhas: Linha[],
+  b: BaseConciliacao,
+): Record<string, Situacao> {
+  const out: Record<string, Situacao> = {};
+  for (const l of linhas) {
+    if (l.grupo === "entrada" || l.grupo === "fixa") {
+      // sem carga do extrato ("—") ou sem valor previsto: sem status
+      if (l.realizado == null || l.previsto <= 0 || !b.carregadoAte) continue;
+      const tol = Math.max(l.previsto * b.tol.pct, b.tol.min);
+      const tipo = l.grupo === "entrada" ? "receita" : "despesa";
+      out[chaveLinha(l)] = {
+        status:
+          l.realizado >= l.previsto - tol
+            ? "ok"
+            : l.realizado > 0
+              ? "parcial"
+              : semLancamento(
+                  mes,
+                  b.diaTipico[`${tipo}:${l.categoriaId}`] ?? null,
+                  b,
+                ),
+        nota: null,
+      };
+    } else if (l.grupo.startsWith("excecao_") && l.recorrenciaId) {
+      const e = b.excecoes[l.recorrenciaId];
+      if (!e || !b.carregadoAte) continue;
+      out[chaveLinha(l)] =
+        e.candidatos === 1
+          ? { status: "ok", nota: `${diaMes(e.data)} · ${e.onde}` }
+          : {
+              status:
+                e.candidatos > 1 ? "pendente" : semLancamento(mes, e.dia, b),
+              nota:
+                e.candidatos > 1
+                  ? `${e.candidatos} lançamentos parecidos`
+                  : null,
+            };
+    }
+  }
+  return out;
 }
 
 // ---------------------------------------------------------------------------

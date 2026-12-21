@@ -16,7 +16,7 @@ import {
   PrevisoesLancadas,
 } from "@/features/casa/components/Previsoes";
 import { casaConfigurado, getCasaDb } from "@/features/casa/db";
-import { lerOrcamento, montarMes } from "@/features/casa/orcamento";
+import { conciliar, lerOrcamento, montarMes } from "@/features/casa/orcamento";
 import { lerPrevisoes } from "@/features/casa/previsoes";
 
 // Dado da família, lido a cada request; nunca em cache compartilhado.
@@ -56,6 +56,11 @@ export default async function PrevisoesPage({
         <TabelaMes
           mes={dados.orcamento.mes}
           montado={montarMes(dados.orcamento.linhas, dados.previsoes.guardar)}
+          situacoes={conciliar(
+            dados.orcamento.mes,
+            dados.orcamento.linhas,
+            dados.orcamento.base,
+          )}
         />
         <AjustarEntradasFixas
           mes={dados.orcamento.mes}
