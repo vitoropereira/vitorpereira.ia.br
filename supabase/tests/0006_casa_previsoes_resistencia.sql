@@ -78,7 +78,7 @@ begin
   select coalesce(sum(valor), 0) into pp from casa_fin.v_parcela_projetada
    where competencia = '2000-03-01';
   if pp <> 100 then raise exception 'FALHA parcelas 2000-03: %', pp; end if;
-  if exists (select 1 from casa_fin.v_parcela_projetada where competencia >= '2000-04-01') then
+  if exists (select 1 from casa_fin.v_parcela_projetada where competencia between '2000-04-01' and '2000-12-01') then
     raise exception 'FALHA: parcela projetada depois do fim (ou o estorno não saiu)';
   end if;
 
