@@ -76,7 +76,12 @@ function Marca({ l }: { l: Linha }) {
     l.realizado == null
   )
     return (
-      <span className="text-muted-foreground ml-1 text-xs">(a informar)</span>
+      <a
+        href={`#ajustar-${l.grupo}-${l.categoriaId}`}
+        className="ml-1 text-xs underline underline-offset-2"
+      >
+        informar valor
+      </a>
     );
   if (l.editado && l.sugerido != null && l.sugerido !== l.previsto)
     return (
@@ -247,8 +252,15 @@ export function AjustarEntradasFixas({
     linhas.filter((l) => l.grupo === g && l.categoriaId),
   );
   if (editaveis.length === 0) return null;
+  // Entrada "a informar" (a FAB até o contracheque): o ajuste já abre.
+  const aInformar = editaveis.some(
+    (l) =>
+      l.grupo === "entrada" &&
+      l.certeza !== "confirmada" &&
+      l.realizado == null,
+  );
   return (
-    <details className={recolhido}>
+    <details className={recolhido} open={aInformar}>
       <summary>Ajustar entradas e fixas de {mesCurto(mes)}</summary>
       <FormAcao
         action={confirmarValores}
@@ -265,6 +277,7 @@ export function AjustarEntradasFixas({
             <label key={`${l.grupo}-${l.categoriaId}`} className={rotulo}>
               {l.descricao}
               <input
+                id={`ajustar-${l.grupo}-${l.categoriaId}`}
                 name={`valor_${l.grupo === "entrada" ? "receita" : "despesa"}_${l.categoriaId}`}
                 inputMode="decimal"
                 placeholder={brl(l.previsto)}

@@ -191,7 +191,15 @@ describe("/admin/financas/previsoes — dono", () => {
       expect(html).toContain(t);
     // 7000 − 1800 − 300 − 1200 − guardar 600 = 3100
     expect(html).toMatch(/R\$\s3\.100,00/);
-    expect(html).toContain("(a informar)");
+    // "a informar" leva direto ao campo, num ajuste que já vem aberto
+    const alvo = html.match(
+      /href="#(ajustar-entrada-[^"]+)"[^>]*>informar valor</,
+    )?.[1];
+    expect(alvo).toBeTruthy();
+    expect(html).toContain(`id="${alvo}"`);
+    expect(html).toMatch(
+      /<details[^>]*open=""[^>]*><summary>Ajustar entradas e fixas/,
+    );
     expect(html).toContain("das entradas ainda são incertos");
     expect(html).toContain('name="valor_receita_cat-1"');
     expect(html).toContain('name="teto_cat-4"');
