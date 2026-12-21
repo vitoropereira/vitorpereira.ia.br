@@ -16,6 +16,7 @@ grant financas_app, casa_app, casa_etl, anon, authenticated to current_user;
 --   imposto      despesa  300 de 01 a 03, acabou          → fixa em 04, fora em 05
 --   mercado      fatura 300/600/900 (02 a 04) + padaria (filha) 100 no extrato de 04
 --   parcela      2/3 de 50 na fatura de 04                → 50 projetado em 05
+--   avulso       receita 150 sem categoria em 05          → entrada só no realizado
 set local role casa_etl;
 insert into casa_fin.importacao (id, fonte, ator)
   values ('00000000-0000-0000-0000-000000000001', 'domus_sqlite', 'teste-resistencia');
@@ -49,6 +50,11 @@ select '00000000-0000-0000-0000-0000000000c1', 'teste-l-' || row_number() over (
     ('2000-04-01', 3, -2050), ('2000-05-01', 3, -2000),
     ('2000-01-01', 4, -300), ('2000-02-01', 4, -300), ('2000-03-01', 4, -300),
     ('2000-04-01', 6, -100)) as x(m, k, v);
+-- entrada avulsa, sem categoria e sem previsão
+insert into casa_fin.lancamento (conta_id, origem_chave, competencia, data, descricao, valor,
+                                 fluxo, importacao_id)
+  values ('00000000-0000-0000-0000-0000000000c1', 'teste-l-avulsa', '2000-05-01', '2000-05-09',
+          'teste', 150, 'receita', '00000000-0000-0000-0000-000000000001');
 insert into casa_fin.fatura (id, cartao_conta_id, competencia, vencimento, total_pagar, consumo,
                              granularidade, importacao_id)
 select ('00000000-0000-0000-0000-0000000000e' || n)::uuid, '00000000-0000-0000-0000-0000000000d1',
@@ -89,6 +95,10 @@ begin
   if r.grupo <> 'fixa' or r.previsto <> 300 or r.realizado <> 0 then
     raise exception 'FALHA imposto em 2000-04: %', row_to_json(r);
   end if;
+  -- receita sem previsão aparece no realizado das entradas, com previsto 0
+  select * into r from casa_fin.v_orcamento_linha
+   where competencia = '2000-05-01' and grupo = 'entrada' and categoria_id is null;
+  if r.previsto <> 0 or r.realizado <> 150 then raise exception 'FALHA entrada avulsa: %', row_to_json(r); end if;
   -- o imposto acabou: some das fixas E das variáveis de 2000-05
   select count(*) into n from casa_fin.v_orcamento_linha
    where competencia = '2000-05-01' and categoria_id = '00000000-0000-0000-0000-0000000000f4';

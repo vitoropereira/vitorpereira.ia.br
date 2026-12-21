@@ -233,6 +233,15 @@ with entrada_fixa as (
     from casa_fin.v_orcamento_fixo f
     join casa_fin.v_orcamento_mes m on m.competencia = f.competencia
 ),
+entrada_avulsa as (   -- receita que entrou sem estar prevista (um avulso, cashback)
+  select l.competencia, l.categoria_id, sum(l.valor) as realizado
+    from casa_fin.v_lancamento l
+   where l.fluxo = 'receita'
+     and not exists (select 1 from casa_fin.v_orcamento_fixo f
+                      where f.competencia = l.competencia and f.tipo = 'receita'
+                        and f.categoria_id = l.categoria_id)
+   group by 1, 2
+),
 parcela as (
   select m.competencia,
          (select sum(i.valor) from casa_fin.v_item i
@@ -258,6 +267,10 @@ select e.competencia,
        e.categoria_id, e.recorrencia_id, c.nome as descricao,
        e.previsto, e.sugerido, e.certeza, (e.recorrencia_id is not null) as editado, e.realizado
   from entrada_fixa e join casa_fin.categoria c on c.id = e.categoria_id
+union all
+select a.competencia, 'entrada', a.categoria_id, null, coalesce(c.nome, 'Entrada sem categoria'),
+       0, null, 'confirmada', false, a.realizado
+  from entrada_avulsa a left join casa_fin.categoria c on c.id = a.categoria_id
 union all
 select p.competencia, 'parcela', null, null, 'Parcelas de cartão',
        coalesce(p.projetada, p.na_fatura, 0), p.projetada, 'confirmada', false,
