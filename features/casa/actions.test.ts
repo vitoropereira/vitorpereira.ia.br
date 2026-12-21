@@ -1,0 +1,205 @@
+// @vitest-environment node
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { criarFakeDb, type FakeDb } from "@/features/financas/fakeDb";
+
+const { getUser, revalidatePath, estado } = vi.hoisted(() => ({
+  getUser: vi.fn(),
+  revalidatePath: vi.fn(),
+  estado: { db: null as unknown },
+}));
+
+vi.mock("@/lib/supabase/server", () => ({
+  createClient: async () => ({ auth: { getUser } }),
+}));
+vi.mock("next/cache", () => ({ revalidatePath }));
+vi.mock("./db", () => ({ getCasaDb: () => estado.db }));
+
+import {
+  lancarPrevisao,
+  removerPrevisao,
+  salvarGuardar,
+  salvarSaldo,
+} from "./actions";
+
+const ID = "3f1c2b4e-1111-4222-8333-444455556666";
+const db = () => estado.db as FakeDb;
+const comUsuario = (email: string | null) =>
+  getUser.mockResolvedValue({
+    data: { user: email ? { email } : null },
+    error: null,
+  });
+const form = (o: Record<string, string>) => {
+  const fd = new FormData();
+  for (const [k, v] of Object.entries(o)) fd.set(k, v);
+  return fd;
+};
+const previsao = {
+  tipo: "receita",
+  descricao: "Freela teste",
+  valor: "800",
+  inicio: "2027-02",
+  repete: "uma",
+};
+const linha = {
+  id: ID,
+  tipo: "receita",
+  descricao: "Freela teste",
+  valor: "800.00",
+  inicio: "2027-02",
+  fim: "2027-02",
+  certeza: "provavel",
+};
+
+beforeEach(() => {
+  vi.stubEnv(
+    "ADMIN_ACCESS",
+    "dono@y.com:casa|financas,socio@y.com:financas,root@y.com:*,outro@y.com:casa",
+  );
+  vi.stubEnv("CASA_OWNER_EMAIL", "dono@y.com");
+  estado.db = criarFakeDb([
+    [/insert into casa_fin\.recorrencia/, [linha]],
+    [/select .* from casa_fin\.recorrencia where id/s, [linha]],
+    [/update casa_fin\.recorrencia set ativa = false/, [{ id: ID }]],
+    [/update casa_fin\.parametro/, [{ antes: "0", depois: "600" }]],
+    [/insert into casa_fin\.conta_saldo/, [{ data: "2026-12-20" }]],
+  ]);
+});
+afterEach(() => {
+  vi.unstubAllEnvs();
+  getUser.mockReset();
+  revalidatePath.mockReset();
+});
+
+const acoes = [
+  ["lancarPrevisao", () => lancarPrevisao(null, form(previsao))],
+  ["removerPrevisao", () => removerPrevisao(null, form({ id: ID }))],
+  ["salvarGuardar", () => salvarGuardar(null, form({ valor: "600" }))],
+  [
+    "salvarSaldo",
+    () => salvarSaldo(null, form({ conta_id: ID, saldo: "100" })),
+  ],
+] as const;
+
+describe("Previsões — resistência: quem não é o dono não gera query", () => {
+  it.each([
+    [null, 401],
+    ["socio@y.com", 403],
+    ["root@y.com", 403],
+    ["outro@y.com", 403], // listado em casa, mas não é o CASA_OWNER_EMAIL
+  ])("%s → %i nas 4 actions, 0 queries", async (email, status) => {
+    comUsuario(email);
+    for (const [, acao] of acoes) {
+      const r = await acao();
+      expect(r).toMatchObject({ ok: false, status });
+    }
+    expect(db().chamadas).toHaveLength(0);
+    expect(revalidatePath).not.toHaveBeenCalled();
+  });
+
+  it("CASA_OWNER_EMAIL vazio nega até o dono", async () => {
+    vi.stubEnv("CASA_OWNER_EMAIL", "");
+    comUsuario("dono@y.com");
+    expect(await lancarPrevisao(null, form(previsao))).toMatchObject({
+      status: 403,
+    });
+    expect(db().chamadas).toHaveLength(0);
+  });
+
+  it("entrada inválida volta 400 sem query", async () => {
+    comUsuario("dono@y.com");
+    expect(
+      await lancarPrevisao(null, form({ ...previsao, valor: "-1" })),
+    ).toMatchObject({ status: 400 });
+    expect(await removerPrevisao(null, form({ id: "1 or 1=1" }))).toMatchObject(
+      { status: 400 },
+    );
+    expect(db().chamadas).toHaveLength(0);
+  });
+});
+
+describe("Previsões — o dono grava, com trilha na mesma transação", () => {
+  it("lançar: insert só com as colunas do form; ator da sessão, não do form", async () => {
+    comUsuario("Dono@Y.com");
+    const r = await lancarPrevisao(
+      null,
+      form({
+        ...previsao,
+        ativa: "false",
+        contrato_id: ID,
+        ator_email: "forjado@x.com",
+      }),
+    );
+    expect(r).toEqual({ ok: true });
+    expect(db().transacoes).toBe(1);
+    const [ins, ev] = db().chamadas;
+    expect(ins.text).toMatch(
+      /\(tipo, descricao, valor, inicio, fim, certeza\)/,
+    );
+    expect(ins.params).toEqual([
+      "receita",
+      "Freela teste",
+      800,
+      "2027-02-01",
+      "2027-02-01",
+      "provavel",
+    ]);
+    expect(ev.text).toMatch(/insert into casa_fin\.evento/);
+    expect(ev.params[4]).toBe("dono@y.com");
+    expect(JSON.stringify(db().chamadas)).not.toContain("forjado");
+    expect(revalidatePath).toHaveBeenCalledWith("/admin/financas/previsoes");
+  });
+
+  it("remover desativa (nunca delete) e registra o antes", async () => {
+    comUsuario("dono@y.com");
+    expect(await removerPrevisao(null, form({ id: ID }))).toEqual({ ok: true });
+    const textos = db()
+      .chamadas.map((c) => c.text)
+      .join("\n");
+    expect(textos).not.toMatch(/delete/i);
+    expect(textos).toMatch(/set ativa = false/);
+  });
+
+  it("remover o que não existe (ou já removido) = 404 e sem trilha", async () => {
+    comUsuario("dono@y.com");
+    estado.db = criarFakeDb([]);
+    expect(await removerPrevisao(null, form({ id: ID }))).toMatchObject({
+      status: 404,
+    });
+    expect(db().chamadas.some((c) => /evento/.test(c.text))).toBe(false);
+  });
+
+  it("guardar: update só da chave guardar_por_mes; saldo: fonte manual fixa", async () => {
+    comUsuario("dono@y.com");
+    expect(await salvarGuardar(null, form({ valor: "600" }))).toEqual({
+      ok: true,
+    });
+    expect(db().chamadas[0].text).toMatch(/where chave = 'guardar_por_mes'/);
+    expect(
+      await salvarSaldo(
+        null,
+        form({ conta_id: ID, saldo: "-1.000,50", fonte: "extrato" }),
+      ),
+    ).toEqual({ ok: true });
+    const ins = db().chamadas.find((c) => /conta_saldo/.test(c.text))!;
+    expect(ins.text).toContain("'manual'");
+    expect(ins.params).toEqual([ID, -1000.5]);
+  });
+
+  it("RLS barrando (42501) vira 403 sem o texto do erro; outro erro, 500 genérico", async () => {
+    comUsuario("dono@y.com");
+    const comCodigo = (code?: string) => {
+      const f = criarFakeDb([]);
+      f.transaction = async () => {
+        throw Object.assign(new Error("detalhe sensível do pg"), { code });
+      };
+      return f;
+    };
+    estado.db = comCodigo("42501");
+    const a = await salvarSaldo(null, form({ conta_id: ID, saldo: "1" }));
+    estado.db = comCodigo();
+    const b = await salvarSaldo(null, form({ conta_id: ID, saldo: "1" }));
+    expect(a).toMatchObject({ status: 403 });
+    expect(b).toMatchObject({ status: 500 });
+    expect(JSON.stringify([a, b])).not.toContain("sensível");
+  });
+});
