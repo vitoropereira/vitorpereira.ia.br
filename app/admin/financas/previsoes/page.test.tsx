@@ -72,6 +72,44 @@ const rotas: Parameters<typeof criarFakeDb>[0] = [
       },
     ],
   ],
+  // Projeção (P7): mesmo texto de view, rota por colunas. jan/27 com
+  // receita provável e parcelas acima de 10%.
+  [
+    /receita_nao_confirmada/,
+    [
+      {
+        mes: "2027-01",
+        receita: "10000",
+        receita_nao_confirmada: "2000",
+        contas: "4000",
+        parcelas: "1500",
+        guardar: "600",
+        livre: "3900",
+        livre_sem_incerta: "1900",
+      },
+      {
+        mes: "2027-02",
+        receita: "8000",
+        receita_nao_confirmada: "0",
+        contas: "4000",
+        parcelas: "500",
+        guardar: "600",
+        livre: "2900",
+        livre_sem_incerta: "2900",
+      },
+    ],
+  ],
+  [/v_gasto_costume/, [{ costume: "3000", meses: 3 }]],
+  [
+    /alerta_regra/,
+    [
+      {
+        tipo: "parcelas_acima_pct_receita",
+        ativa: true,
+        parametros: { limite_pct: 10 },
+      },
+    ],
+  ],
   [/v_projecao_caixa/, [{ mes: "2027-01" }, { mes: "2027-02" }]],
 ];
 
@@ -116,6 +154,21 @@ describe("/admin/financas/previsoes — dono", () => {
     expect(html).toContain("de fev/27 a abr/27");
     expect(html).toContain("(a confirmar)");
     expect(html).not.toContain("Acordo 4trip</h1>");
+  });
+
+  it("mostra quanto posso gastar, costume e os alertas (P7)", async () => {
+    comUsuario("dono@y.com");
+    const html = renderToStaticMarkup(await PrevisoesPage());
+    expect(html).toContain("Quanto posso gastar");
+    expect(html).toMatch(/R\$\s3\.900,00/);
+    expect(html).toMatch(
+      /Gasto de costume \(R\$\s3\.000,00, média dos 3 últimos meses\)/,
+    );
+    expect(html).toContain(
+      "Em 1 de 2 meses sobra menos que o seu gasto de costume",
+    );
+    expect(html).toContain("jan/27 conta com receita não confirmada");
+    expect(html).toContain("jan/27: parcelas de cartão levam 15% da receita");
   });
 
   it("sem env avisa; erro do banco vira mensagem genérica", async () => {
