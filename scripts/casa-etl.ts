@@ -14,6 +14,7 @@ import {
   copyFileSync,
   existsSync,
   mkdtempSync,
+  readdirSync,
   readFileSync,
   rmSync,
   writeFileSync,
@@ -44,6 +45,14 @@ import {
   type LinhaLancamento,
   type Mapa,
 } from "./casa-etl-core.ts";
+import {
+  arquivoRelatorio,
+  chaveCartao,
+  lerRelatorio,
+  type Arquivo,
+  type Pista,
+  type Texto,
+} from "./casa-relatorio.ts";
 
 type Q = (
   text: string,
@@ -57,6 +66,32 @@ type Fonte = {
   sha256: string;
 };
 type Checagem = { id: string; ok: boolean; detalhe: string };
+type Relatorio = {
+  nome: string;
+  arquivo: Arquivo;
+  textos: Texto[];
+  pistas: Pista[];
+};
+
+// Relatórios HTML do mês (relatorios/ do Domus): só leitura.
+function lerRelatorios(domus: string): Relatorio[] {
+  const dir = join(domus, "relatorios");
+  if (!existsSync(dir)) return [];
+  return readdirSync(dir)
+    .sort()
+    .flatMap((nome) => {
+      const arquivo = arquivoRelatorio(nome);
+      return arquivo
+        ? [
+            {
+              nome,
+              arquivo,
+              ...lerRelatorio(readFileSync(join(dir, nome), "utf8")),
+            },
+          ]
+        : [];
+    });
+}
 
 function lerFonte(caminho: string, dir: string): Fonte {
   const copia = join(dir, "financeiro.db");
@@ -97,7 +132,13 @@ const idsPor = async (q: Q, sql: string, params: unknown[] = []) =>
     (await q(sql, params)).rows.map((r) => [String(r.chave), String(r.id)]),
   );
 
-async function carregar(q: Q, f: Fonte, mapa: Mapa, importacaoId: string) {
+async function carregar(
+  q: Q,
+  f: Fonte,
+  mapa: Mapa,
+  importacaoId: string,
+  relatorios: Relatorio[],
+) {
   const c: Record<string, Contagem> = {};
   const faturasPorId = new Map(f.faturas.map((x) => [x.id, x]));
 
@@ -484,7 +525,146 @@ async function carregar(q: Q, f: Fonte, mapa: Mapa, importacaoId: string) {
     )
   ).contagem;
 
+  if (relatorios.length)
+    Object.assign(c, await carregarRelatorios(q, relatorios, importacaoId));
   return c;
+}
+
+// Fatura do relatório: "bancoana/2026-11-01" → id. Sem fatura carregada
+// (mês fora do SQLite), o relatório fica de fora.
+async function faturasDosRelatorios(q: Q) {
+  const { rows } = await q(
+    `select cc.codigo_origem, to_char(f.competencia, 'YYYY-MM-DD') as competencia, f.id
+       from casa_fin.fatura f join casa_fin.cartao_conta cc on cc.id = f.cartao_conta_id`,
+  );
+  const id = new Map<string, string>();
+  const meses = new Set<string>();
+  for (const r of rows) {
+    id.set(
+      `${chaveCartao(String(r.codigo_origem))}/${r.competencia}`,
+      String(r.id),
+    );
+    meses.add(String(r.competencia));
+  }
+  return { id, meses };
+}
+
+// Texto escrito à mão dos relatórios → insight (origem domus_md) e a pista de
+// cada item da worklist → fatura_item.pista. O resto do relatório o site
+// calcula dos itens. Idempotente: só conta o que mudou.
+async function carregarRelatorios(
+  q: Q,
+  relatorios: Relatorio[],
+  importacaoId: string,
+) {
+  const { id, meses } = await faturasDosRelatorios(q);
+  const insights: Record<string, unknown>[] = [];
+  const pistas: Record<string, unknown>[] = [];
+  const faturasComRelatorio: string[] = [];
+  for (const r of relatorios) {
+    const a = r.arquivo;
+    const faturaId =
+      a.escopo === "fatura" ? id.get(`${a.cartao}/${a.competencia}`) : null;
+    if (a.escopo === "fatura" ? !faturaId : !meses.has(a.competencia)) continue;
+    for (const t of r.textos)
+      insights.push({
+        ...t,
+        competencia: a.competencia,
+        escopo: a.escopo,
+        fatura_id: faturaId,
+        fonte_arquivo: r.nome,
+      });
+    if (faturaId) {
+      faturasComRelatorio.push(faturaId);
+      for (const p of r.pistas) pistas.push({ ...p, fatura_id: faturaId });
+    }
+  }
+  const zero = "'00000000-0000-0000-0000-000000000000'::uuid";
+  const insight = (
+    await upsert(
+      q,
+      `insert into casa_fin.insight (competencia, escopo, fatura_id, tipo, tom, titulo, valor_rotulo,
+         corpo_md, ordem, origem, fonte_arquivo, importacao_id)
+         select x.competencia, x.escopo, x.fatura_id, x.tipo, x.tom, x.titulo, x.valor_rotulo,
+                x.corpo_md, x.ordem, 'domus_md', x.fonte_arquivo, '${importacaoId}'::uuid
+           from jsonb_to_recordset($1::jsonb) as x(competencia date, escopo text, fatura_id uuid,
+                tipo text, tom text, titulo text, valor_rotulo text, corpo_md text, ordem int,
+                fonte_arquivo text)
+       on conflict (competencia, escopo, coalesce(fatura_id, ${zero}), tipo, ordem) do update set
+         tom = excluded.tom, titulo = excluded.titulo, valor_rotulo = excluded.valor_rotulo,
+         corpo_md = excluded.corpo_md, origem = excluded.origem,
+         fonte_arquivo = excluded.fonte_arquivo, importacao_id = excluded.importacao_id,
+         atualizado_em = now()
+         where (insight.tom, insight.titulo, insight.valor_rotulo, insight.corpo_md, insight.origem,
+                insight.fonte_arquivo)
+           is distinct from (excluded.tom, excluded.titulo, excluded.valor_rotulo,
+                excluded.corpo_md, excluded.origem, excluded.fonte_arquivo)
+       returning (xmax = 0) as inserida`,
+      insights,
+    )
+  ).contagem;
+  // Texto que saiu do relatório sai do banco; o escrito no admin fica.
+  insight.removidas = (
+    await q(
+      `delete from casa_fin.insight i
+        where i.origem = 'domus_md'
+          and not exists (select 1 from jsonb_to_recordset($1::jsonb) as x(competencia date,
+                escopo text, fatura_id uuid, tipo text, ordem int)
+                where x.competencia = i.competencia and x.escopo = i.escopo
+                  and coalesce(x.fatura_id, ${zero}) = coalesce(i.fatura_id, ${zero})
+                  and x.tipo = i.tipo and x.ordem = i.ordem)
+        returning 1`,
+      [JSON.stringify(insights)],
+    )
+  ).rows.length;
+  // Pista: a do relatório para o item de mesma descrição e valor; nas faturas
+  // com relatório, item fora da worklist fica sem pista.
+  const pista = (
+    await q(
+      `with p as (select * from jsonb_to_recordset($1::jsonb)
+                    as x(fatura_id uuid, descricao text, valor numeric, pista text)),
+            alvo as (select i.id, (select p.pista from p where p.fatura_id = i.fatura_id
+                       and p.descricao = i.descricao and p.valor = i.valor limit 1) as nova
+                       from casa_fin.fatura_item i where i.fatura_id = any($2::uuid[]))
+       update casa_fin.fatura_item i set pista = alvo.nova from alvo
+        where alvo.id = i.id and i.pista is distinct from alvo.nova
+       returning 1`,
+      [JSON.stringify(pistas), faturasComRelatorio],
+    )
+  ).rows.length;
+  return {
+    insight,
+    pista: { inseridas: 0, atualizadas: pista, removidas: 0 },
+  };
+}
+
+// C12: a pista da worklist casa com um item da fatura. Aviso, não trava: os
+// relatórios montados à mão até ago/26 mostram o total do contrato ou "(2×)",
+// ou o item já foi identificado depois. Perder a pista não perde dado.
+async function checarPistas(q: Q, relatorios: Relatorio[]): Promise<Checagem> {
+  const { id } = await faturasDosRelatorios(q);
+  const falhas: string[] = [];
+  let total = 0;
+  for (const r of relatorios) {
+    const a = r.arquivo;
+    const faturaId =
+      a.escopo === "fatura" ? id.get(`${a.cartao}/${a.competencia}`) : null;
+    if (!faturaId) continue;
+    for (const p of r.pistas) {
+      total++;
+      const { rows } = await q(
+        `select 1 from casa_fin.fatura_item where fatura_id = $1 and descricao = $2 and valor = $3 and pista = $4`,
+        [faturaId, p.descricao, p.valor, p.pista],
+      );
+      // Só o arquivo e a posição: a descrição é dado da família.
+      if (!rows.length) falhas.push(`${r.nome}#${r.pistas.indexOf(p) + 1}`);
+    }
+  }
+  return {
+    id: "C12 pistas da worklist casam com itens",
+    ok: true,
+    detalhe: `${total - falhas.length} de ${total} casaram${falhas.length ? `; aviso, sem item: ${falhas.join(", ")}` : ""}`,
+  };
 }
 
 async function checar(
@@ -793,10 +973,12 @@ async function main() {
         [fonte.sha256],
       );
       const importacaoId = String(rows[0].id);
-      const contagem = await carregar(q, fonte, mapa, importacaoId);
+      const relatorios = values.domus ? lerRelatorios(values.domus) : [];
+      const contagem = await carregar(q, fonte, mapa, importacaoId, relatorios);
       const checagens = await checar(q, fonte, values.domus);
+      if (relatorios.length) checagens.push(await checarPistas(q, relatorios));
       // C10: rodar de novo na mesma transação não pode mudar nada.
-      const segunda = await carregar(q, fonte, mapa, importacaoId);
+      const segunda = await carregar(q, fonte, mapa, importacaoId, relatorios);
       checagens.push({
         id: "C10 idempotência",
         ok: semMudanca(segunda),

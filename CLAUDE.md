@@ -38,7 +38,7 @@ pnpm translate <post-dir>    # gera o irmão .en.mdx — precisa de ANTHROPIC_AP
 pnpm gen:cover --post <dir> [--attach-frontmatter]  # capa via `cover.prompt.txt`; aceita GOOGLE_API_KEY, GEMINI_API_KEY ou GOOGLE_GEMINI_API_KEY; --force sobrescreve e --allow-modality-retry pode consumir segunda chamada
 pnpm crosspost <post-dir>    # sindica no TabNews
 pnpm crosspost:stats         # métricas da sindicação
-pnpm casa:etl --sqlite <db> --domus <dir> --mapa <json> [--apply]  # carga Domus → casa_fin; simula por padrão; mapa fora do git
+pnpm casa:etl --sqlite <db> --domus <dir> --mapa <json> [--apply]  # carga Domus → casa_fin (+ textos e pistas dos relatórios HTML de <dir>/relatorios); simula por padrão; mapa fora do git
 ```
 
 ## Arquitetura
