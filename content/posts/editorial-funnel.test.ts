@@ -200,4 +200,37 @@ describe("trilha editorial de agentes", () => {
     expect(article).toContain("scheduledFor");
     expect(article).toContain("effectKey");
   });
+
+  it("publica CORS como política de browser, não como autenticação", () => {
+    const article = postBody("12/21", "cors-nao-e-autenticacao");
+    expect(article).toContain("date: 2026-12-21T10:00:00-03:00");
+    expect(article).toContain("draft: false");
+    expect(article).toContain('<DiagnosticCTA locale="pt">');
+    expect(article.match(/<DiagnosticCTA/g)).toHaveLength(1);
+    expect(article).toContain(
+      "https://developer.mozilla.org/en-US/docs/Web/HTTP/Guides/CORS",
+    );
+    expect(article).toContain(
+      "https://developer.mozilla.org/en-US/docs/Web/HTTP/Reference/Headers/Origin",
+    );
+    expect(article).toContain("](/2026/09/21/idempotencia-efeito-externo)");
+
+    const english = postBody(
+      "12/21",
+      "cors-nao-e-autenticacao",
+      "index.en.mdx",
+    );
+    expect(english).toContain("date: 2026-12-21T10:00:00-03:00");
+    expect(english).toContain("draft: false");
+    expect(english).toContain('<DiagnosticCTA locale="en">');
+    expect(english.match(/<DiagnosticCTA/g)).toHaveLength(1);
+    expect(english).toContain(
+      "https://developer.mozilla.org/en-US/docs/Web/HTTP/Guides/CORS",
+    );
+    expect(english).toContain(
+      "https://developer.mozilla.org/en-US/docs/Web/HTTP/Reference/Headers/Origin",
+    );
+    expect(english).toContain("it must also retain an intent key");
+    expect(english).not.toContain("/en/2026/09/21/idempotencia-efeito-externo");
+  });
 });

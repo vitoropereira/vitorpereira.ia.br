@@ -1,0 +1,119 @@
+---
+title: "CORS is not authentication"
+description: "CORS decides whether a browser can expose a response to JavaScript from another origin. It neither identifies the API caller nor authorizes an effect."
+date: 2026-12-21T10:00:00-03:00
+draft: false
+tags: [security, api, architecture, automation]
+comments: true
+---
+
+Blocking `https://any-site.com` in `Access-Control-Allow-Origin` does not close an API endpoint.
+
+CORS answers a browser question: **may JavaScript from this origin read this response?** Authentication answers another: **who made the call, and which operation may that identity perform?**
+
+When both questions become one, the endpoint looks protected in the frontend while it still accepts any direct call that reaches the server.
+
+## CORS controls exposure in the browser
+
+CORS is an HTTP-header-based mechanism through which a server tells the browser which origins may share a response with code from another origin. The browser uses those headers to decide whether it delivers the response to the page's JavaScript. [That is the boundary defined by the protocol: sharing a response across origins in the user agent.](https://developer.mozilla.org/en-US/docs/Web/HTTP/Guides/CORS)
+
+Consider an application at `https://app.example.com` calling an API:
+
+```text
+browser + app.example.com → POST /api/export → API
+```
+
+If the API does not allow that origin, the browser prevents JavaScript from reading the response. That is useful. It does not turn the origin into a credential.
+
+CORS also has a precise limit: for a request that requires a preflight, a response that does not authorize the origin can prevent the browser from sending the effective request. That describes browser behavior. Another client can still speak to the same endpoint without reproducing that block:
+
+```text
+backend script → POST /api/export → API
+native client  → POST /api/export → API
+curl           → POST /api/export → API
+```
+
+The server must decide what to do with those calls. `Access-Control-Allow-Origin` does not answer who the actor is, whether a credential is valid, or whether that actor may start an export.
+
+<Callout type="note">
+  CORS is a browser-enforced read policy. Authorization is a server decision
+  about every operation. One does not replace the other.
+</Callout>
+
+## `Origin` describes context; it does not prove identity
+
+The `Origin` header reports where a request was initiated. It is part of the context of an HTTP call and appears in protocol-defined scenarios, including CORS requests. [The header reference explains its format and when user agents send it.](https://developer.mozilla.org/en-US/docs/Web/HTTP/Reference/Headers/Origin)
+
+That can be a useful signal for a browser-specific rule. It is not a verifiable identity.
+
+An endpoint that uses only this header as its gate replaces the right question with a weaker one:
+
+```text
+weak question  → "does the header say it came from my origin?"
+right question → "which credential did this request present, and which scope does it have?"
+```
+
+The first cannot revoke access, distinguish two users of the same application, or constrain a server integration that knows the URL. The second can reject calls without credentials, expire tokens, and limit an operation to the actor that actually received that capability.
+
+## The endpoint order matters
+
+For an operation that reads sensitive data or creates an external effect, the flow should begin with the request's current identity:
+
+```ts title="origin complements; credentials decide"
+async function exportData(request: Request) {
+  const actor = await authenticate(request.headers.get("authorization"));
+
+  if (!actor) {
+    return Response.json({ error: "unauthorized" }, { status: 401 });
+  }
+
+  if (!actor.scopes.includes("exports:write")) {
+    return Response.json({ error: "forbidden" }, { status: 403 });
+  }
+
+  const origin = request.headers.get("origin");
+  enforceBrowserOriginPolicy(origin);
+
+  return startExport({ actorId: actor.id });
+}
+```
+
+The important detail is not the function names. It is the dependency:
+
+1. the current request credential produces the identity;
+2. the identity defines the available scopes;
+3. an origin policy is an additional protection for the browser flow;
+4. the effect uses the already-validated identity and scope.
+
+Reversing that order lets a context header carry authorization power.
+
+## An approved preflight is not business permission
+
+For some requests, the browser consults the API before sending the main call. That preflight asks which methods, headers, and origins the server allows for cross-origin sharing. [The CORS documentation describes this `OPTIONS` exchange before the effective request.](https://developer.mozilla.org/en-US/docs/Web/HTTP/Guides/CORS#preflight_requests)
+
+Answering the preflight correctly is necessary for a legitimate frontend to work. It is not authorization for the next action.
+
+The effective request must still pass the same identity, scope, limits, and business-rule checks. If an export may happen only once, it must also retain an intent key and an effect receipt. CORS produces neither.
+
+## Test the two boundaries separately
+
+A test that only opens the application in a browser does not show whether the API authorizes correctly. Separate the properties:
+
+```text
+browser with a disallowed origin + valid credential → browser does not expose the response
+allowed origin + no credential                      → API returns 401
+valid credential without scope                      → API returns 403
+direct client with no Origin and no credential      → API returns 401
+direct client with credential and scope             → operation follows its contract
+```
+
+That makes the failed control clear. Broken CORS is a browser-integration issue. Broken authorization is endpoint exposure. Treating them as the same bug usually delays the right fix.
+
+## Sources
+
+- [MDN: Cross-Origin Resource Sharing (CORS)](https://developer.mozilla.org/en-US/docs/Web/HTTP/Guides/CORS): the HTTP-header mechanism that tells browsers when a response may be shared with code from another origin, including preflight.
+- [MDN: `Origin` header](https://developer.mozilla.org/en-US/docs/Web/HTTP/Reference/Headers/Origin): semantics and delivery of the header that describes the origin that initiated a request.
+
+## Next step
+
+If an operational API is protected only by an origin allowlist, or if the team cannot point to where every request validates credential and scope, <DiagnosticCTA locale="en">bring that workflow to a 30-minute technical diagnostic</DiagnosticCTA>.
