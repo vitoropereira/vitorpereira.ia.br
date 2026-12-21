@@ -23,8 +23,6 @@ import { lerPrevisoes } from "@/features/casa/previsoes";
 
 // Dado da família, lido a cada request; nunca em cache compartilhado.
 export const dynamic = "force-dynamic";
-// Junto do banco (sa-east-1): em iad1 cada consulta cruza o continente.
-export const preferredRegion = "gru1";
 
 const ACORDO = "/admin/financas/acordo-4trip";
 

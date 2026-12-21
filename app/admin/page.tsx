@@ -6,9 +6,6 @@ import { lerAlertas } from "@/features/casa/alertas";
 import { casaConfigurado, getCasaDb } from "@/features/casa/db";
 import { logout } from "./login/actions";
 
-// Junto do banco (sa-east-1): em iad1 cada consulta cruza o continente.
-export const preferredRegion = "gru1";
-
 export default async function AdminIndexPage() {
   const { email, sections } = await requireAdmin();
   const visible = ADMIN_SECTIONS.filter((s) => sections.includes(s.slug));

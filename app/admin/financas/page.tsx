@@ -19,8 +19,6 @@ import { montarRelatorio } from "@/features/casa/relatorio";
 
 // Dado da família, lido a cada request; nunca em cache compartilhado.
 export const dynamic = "force-dynamic";
-// Junto do banco (sa-east-1): em iad1 cada consulta cruza o continente.
-export const preferredRegion = "gru1";
 
 type Props = {
   searchParams: Promise<{ aba?: string; mes?: string; cartao?: string }>;
