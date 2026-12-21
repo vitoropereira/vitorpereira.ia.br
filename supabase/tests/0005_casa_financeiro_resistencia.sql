@@ -75,7 +75,8 @@ begin
     'update casa_fin.lancamento set valor = 0',
     'delete from casa_fin.lancamento',
     'insert into casa_fin.previsto (tipo, descricao, valor, data_prevista) values (''receita'', ''x'', 1, ''2000-02-01'')',
-    'update casa_fin.parametro set valor = ''1''',
+    -- chave, não valor: a 0006 libera o valor do guardar_por_mes ao casa_app
+    'update casa_fin.parametro set chave = ''x''',
     'update casa_fin.alerta set visto_em = now()',
     'insert into casa_fin.insight (competencia, escopo, tipo, corpo_md, ordem, origem) values (''2000-01-01'', ''consolidado'', ''atencao'', ''x'', 1, ''admin'')'] loop
     begin
