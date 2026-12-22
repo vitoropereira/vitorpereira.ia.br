@@ -10,6 +10,7 @@ import { Painel } from "@/features/fabrica/components/Painel";
 import { Rodape } from "@/features/fabrica/components/Rodape";
 import { TabelaRepos } from "@/features/fabrica/components/TabelaRepos";
 import { CORES } from "@/features/fabrica/cores";
+import { formatarTempoMedio } from "@/features/fabrica/formato";
 import { carregarStatus } from "@/features/fabrica/status";
 
 // Fonte mono só neste painel; o resto do admin segue a fonte do site.
@@ -24,6 +25,10 @@ export default async function FabricaPage() {
 
   const agora = new Date();
   const r = await carregarStatus(agora);
+  const idade =
+    r.erro || r.minutosDesde === null
+      ? null
+      : formatarTempoMedio(r.minutosDesde / 60);
 
   return (
     <div
@@ -47,16 +52,16 @@ export default async function FabricaPage() {
               {r.velho ? (
                 <span style={{ color: CORES.espera }}>
                   ● parado
-                  {r.minutosDesde !== null && ` há ${r.minutosDesde} min`}
+                  {idade && ` há ${idade}`}
                 </span>
               ) : (
                 <span style={{ color: CORES.ok }}>● online</span>
               )}
             </span>
             <span className="text-xs" style={{ color: CORES.rotulo }}>
-              {r.minutosDesde === null
-                ? "atualizado em data desconhecida"
-                : `atualizado há ${r.minutosDesde} min`}
+              {idade
+                ? `sem mudança há ${idade}`
+                : "atualizado em data desconhecida"}
             </span>
           </p>
         )}
@@ -74,9 +79,9 @@ export default async function FabricaPage() {
         <>
           {r.velho && (
             <Aviso>
-              {r.minutosDesde === null
-                ? "O status não informa quando foi gerado."
-                : `O status foi gerado há ${r.minutosDesde} min; a fábrica pode estar parada.`}
+              {idade
+                ? `O status não é publicado há ${idade}; a fábrica pode estar parada.`
+                : "O status não informa quando foi gerado."}
             </Aviso>
           )}
           <EsperandoVoce itens={r.status.aguardando_dono} />
