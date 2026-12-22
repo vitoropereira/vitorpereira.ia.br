@@ -89,7 +89,9 @@ export type ResultadoStatus =
 
 const REPO_PADRAO = "vitoropereira/dev-flow";
 const BRANCH_PADRAO = "fabrica-status";
-const LIMITE_VELHO_MIN = 30;
+// O robô só publica quando algo muda; sem movimento, uma vez por dia (a virada
+// do histórico). Só passar disso, com 1 h de folga, indica parada de verdade.
+const LIMITE_VELHO_MIN = 25 * 60;
 
 const ehObjeto = (v: unknown): v is Record<string, unknown> =>
   typeof v === "object" && v !== null && !Array.isArray(v);

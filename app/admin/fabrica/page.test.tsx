@@ -150,7 +150,7 @@ describe("/admin/fabrica — status.json no formato real", () => {
     const html = renderToStaticMarkup(await FabricaPage());
     expect(html).toContain("Fábrica (dev-flow)");
     // A idade parte de Date.now() na fixture; sob carga o relógio anda.
-    expect(html).toMatch(/atualizado há \d+ min/);
+    expect(html).toMatch(/sem mudança há \d+ min/);
     expect(html).toContain("#101");
     expect(html).toContain("ok do dono no PR");
     expect(html).toContain('href="https://github.com/o/site/issues/101"');
@@ -171,6 +171,25 @@ describe("/admin/fabrica — status.json no formato real", () => {
     expect(html).toContain("o/outro: HTTP 502");
     // agrupado pelo apelido
     expect(html).toMatch(/<th[^>]*>vp/);
+  });
+
+  it("só avisa parada depois do ciclo diário, com a idade legível", async () => {
+    comUsuario("root@y.com");
+    const tela = async (horas: number) => {
+      const gerado_em = new Date(Date.now() - horas * 3_600_000).toISOString();
+      fetchMock.mockResolvedValue({
+        ok: true,
+        json: async () => ({ ...statusReal(), gerado_em }),
+      });
+      return renderToStaticMarkup(await FabricaPage());
+    };
+    const quieta = await tela(24);
+    expect(quieta).toContain("● online");
+    expect(quieta).toContain("sem mudança há 1 dia");
+    expect(quieta).not.toContain("pode estar parada");
+    expect(await tela(30)).toContain(
+      "não é publicado há 1 dia e 6 h; a fábrica pode estar parada",
+    );
   });
 
   it("link que não é https não vira href", async () => {

@@ -42,7 +42,7 @@ describe("carregarStatus", () => {
     expect(JSON.stringify(r)).not.toContain("github");
   });
 
-  it("JSON válido vira dados tipados, com idade e velho", async () => {
+  it("JSON válido vira dados tipados, com idade", async () => {
     fetchMock.mockResolvedValue(
       resposta({
         gerado_em: "2026-11-11T11:00:00Z",
@@ -61,16 +61,17 @@ describe("carregarStatus", () => {
     });
     expect(r.status.estacoes).toHaveLength(10);
     expect(r.minutosDesde).toBe(60);
-    expect(r.velho).toBe(true);
   });
 
-  it("status recente não é velho", async () => {
-    fetchMock.mockResolvedValue(
-      resposta({ gerado_em: "2026-11-11T11:50:00Z", estacoes: [] }),
-    );
+  // Sem movimento o robô publica uma vez por dia: 24 h de silêncio é normal.
+  it.each([
+    ["24 h sem mudança não é velho", "2026-11-10T12:00:00Z", false],
+    ["mais de 25 h é velho", "2026-11-10T10:59:00Z", true],
+  ])("%s", async (_nome, gerado_em, velho) => {
+    fetchMock.mockResolvedValue(resposta({ gerado_em, estacoes: [] }));
     const r = await carregarStatus(agora);
     if (r.erro) throw new Error("esperava dados");
-    expect(r.velho).toBe(false);
+    expect(r.velho).toBe(velho);
   });
 
   it("usa estacoes[] do arquivo, na ordem", async () => {
