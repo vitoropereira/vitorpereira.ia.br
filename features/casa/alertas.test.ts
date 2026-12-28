@@ -7,6 +7,7 @@ const linha = (p: Partial<Linha>): Linha => ({
   categoriaId: "c1",
   recorrenciaId: null,
   descricao: "Mercado",
+  dia: null,
   previsto: 1000,
   sugerido: null,
   certeza: "confirmada",
