@@ -442,16 +442,11 @@ export function montarMes(linhas: Linha[], guardar: number): MesMontado {
       .reduce((t, l) => t + l.previsto, 0),
   );
 
-  // Os avisos de antes (contas acima da receita, receita não confirmada,
-  // teto estourado), agora uma linha cada, só sobre o mês da tela.
-  // Falta e incerteza são avisos de planejamento: com as entradas do mês já
-  // carregadas, quem fala é o realizado da tabela.
+  // Receita não confirmada e teto estourado, uma linha cada, só sobre o mês da
+  // tela (se falta ou sobra dinheiro, quem diz é o AvisoSobra). Incerteza é
+  // aviso de planejamento: some com as entradas do mês já carregadas.
   const planejando = blocos[0].total.realizado == null;
   const avisos: string[] = [];
-  if (planejando && sobra.previsto < 0)
-    avisos.push(
-      `O previsto não fecha: faltam ${brl(-sobra.previsto)} neste mês.`,
-    );
   if (planejando && incerto > 0)
     avisos.push(
       `${brl(incerto)} das entradas ainda são incertos (a informar). Sem eles, a sobra é ${brl(sobra.previsto - incerto)}.`,

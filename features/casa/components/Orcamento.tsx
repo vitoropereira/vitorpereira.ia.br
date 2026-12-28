@@ -245,6 +245,29 @@ function Linhas({
   );
 }
 
+// O resultado do mês no topo. Vale o realizado quando o mês está todo
+// carregado; antes disso, o previsto.
+function AvisoSobra({ sobra }: { sobra: MesMontado["sobra"] }) {
+  const v = sobra.realizado ?? sobra.previsto;
+  const base = sobra.realizado == null ? "Pelo previsto" : "Pelo realizado";
+  return (
+    <p
+      role="status"
+      className={`rounded-md border px-3 py-2 text-sm font-medium ${
+        v < 0
+          ? "border-destructive/40 bg-destructive/10 text-destructive"
+          : "border-(--ok)/40 bg-(--ok)/10 text-(--ok)"
+      }`}
+    >
+      {v < 0
+        ? `⚠️ ${base}, faltam ${brl(-v)} neste mês.`
+        : v > 0
+          ? `✅ ${base}, sobram ${brl(v)} neste mês.`
+          : `✅ ${base}, o mês fecha no zero.`}
+    </p>
+  );
+}
+
 export function TabelaMes({
   mes,
   montado,
@@ -257,6 +280,7 @@ export function TabelaMes({
   const { blocos, excecoes, guardar, sobra } = montado;
   return (
     <Secao titulo={`Orçamento de ${mesLongo(mes)}`}>
+      <AvisoSobra sobra={sobra} />
       {montado.avisos.length > 0 && (
         <ul className="flex flex-col gap-1 text-sm">
           {montado.avisos.map((a) => (

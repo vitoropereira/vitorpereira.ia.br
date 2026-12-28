@@ -140,23 +140,22 @@ describe("montarMes", () => {
     expect(m.sobra.realizado).toBeNull();
   });
 
-  it("mês fechado: só o aviso de teto estourado (falta e incerteza são de planejamento)", () => {
+  it("mês fechado: só o aviso de teto estourado (incerteza é de planejamento)", () => {
     const m = montarMes(fechado, 3500);
     expect(m.sobra.previsto).toBe(-200);
     expect(m.avisos).toEqual(["Passou do teto: mercado (+R$\u00a0200,00)."]);
   });
 
-  it("avisa falta, entrada incerta e teto estourado, uma linha cada", () => {
+  it("avisa entrada incerta e teto estourado, uma linha cada", () => {
     // mês ainda sem extrato: entradas sem realizado
     const planejado = fechado.map((l) =>
       l.grupo === "entrada" ? { ...l, realizado: null } : l,
     );
     const m = montarMes(planejado, 3500);
     expect(m.sobra.previsto).toBe(-200);
-    expect(m.avisos).toHaveLength(3);
-    expect(m.avisos[0]).toMatch(/faltam R\$\s200,00/);
-    expect(m.avisos[1]).toMatch(/R\$\s2\.000,00 das entradas.*-R\$\s2\.200,00/);
-    expect(m.avisos[2]).toBe("Passou do teto: mercado (+R$\u00a0200,00).");
+    expect(m.avisos).toHaveLength(2);
+    expect(m.avisos[0]).toMatch(/R\$\s2\.000,00 das entradas.*-R\$\s2\.200,00/);
+    expect(m.avisos[1]).toBe("Passou do teto: mercado (+R$\u00a0200,00).");
   });
 
   it("sem nada a avisar, nenhum aviso", () => {

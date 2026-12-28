@@ -15,6 +15,7 @@ import {
 } from "@/features/casa/components/Previsoes";
 import { casaConfigurado, getCasaDb } from "@/features/casa/db";
 import { alertasDe } from "@/features/casa/alertas";
+import { CORES_FAIXA } from "@/features/casa/faixas";
 import { Alertas } from "@/features/casa/components/Alertas";
 import { conciliar, lerOrcamento, montarMes } from "@/features/casa/orcamento";
 import { lerPrevisoes } from "@/features/casa/previsoes";
@@ -78,7 +79,10 @@ export default async function PrevisoesPage({
     );
 
   return (
-    <div data-largura="ampla" className="flex flex-col gap-4 p-4">
+    <div
+      data-largura="ampla"
+      className={`${CORES_FAIXA} flex flex-col gap-4 p-4`}
+    >
       <header className="flex flex-col gap-3">
         <Link href="/admin" className="text-xs underline underline-offset-4">
           ← Admin
