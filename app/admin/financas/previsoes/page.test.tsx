@@ -218,18 +218,12 @@ describe("/admin/financas/previsoes — dono", () => {
       expect(html).toContain(t);
     // 7000 − 1800 − 300 − 1200 − guardar 600 = 3100
     expect(html).toMatch(/R\$\s3\.100,00/);
-    // "a informar" leva direto ao campo, num ajuste que já vem aberto
-    const alvo = html.match(
-      /href="#(ajustar-entrada-[^"]+)"[^>]*>informar valor</,
-    )?.[1];
-    expect(alvo).toBeTruthy();
-    expect(html).toContain(`id="${alvo}"`);
-    expect(html).toMatch(
-      /<details[^>]*open=""[^>]*><summary>Ajustar entradas e fixas/,
-    );
+    expect(html).toContain("(a informar)");
     expect(html).toContain("das entradas ainda são incertos");
-    expect(html).toContain('name="valor_receita_cat-1"');
-    expect(html).toContain('name="teto_cat-4"');
+    // os números são o próprio campo de edição
+    expect(html).toContain('aria-label="Previsto de Mercado teste: ');
+    // sem carga, não há realizado para corrigir
+    expect(html).not.toContain('aria-label="Realizado de');
     expect(html).toContain('<option value="2027-01"');
   });
 
@@ -247,6 +241,29 @@ describe("/admin/financas/previsoes — dono", () => {
     expect(html).toContain("todo mês desde jan/27");
     expect(html).not.toContain("Acordo 4trip</h1>");
     expect(html).not.toContain("Quanto posso gastar");
+  });
+
+  it("realizado corrigido à mão: mostra o valor da carga e o botão de voltar", async () => {
+    comUsuario("dono@y.com");
+    estado.db = criarFakeDb([
+      [
+        /v_orcamento_linha/,
+        [
+          {
+            ...linhaOrc("entrada", "Salário teste", "5000", "4800", "cat-1"),
+            realizado_origem: "5000",
+            mes: "2026-12",
+          },
+        ],
+      ],
+      ...rotas,
+    ]);
+    const html = renderToStaticMarkup(await pagina("2026-12"));
+    expect(html).toMatch(
+      /aria-label="Realizado de Salário teste: R\$\s4\.800,00/,
+    );
+    expect(html).toMatch(/ajustado à mão · valor do extrato: R\$\s5\.000,00/);
+    expect(html).toContain("Voltar ao original");
   });
 
   it("sem env avisa; erro do banco vira mensagem genérica", async () => {

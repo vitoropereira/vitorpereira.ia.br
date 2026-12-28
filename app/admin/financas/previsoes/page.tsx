@@ -4,8 +4,6 @@ import { checkAdmin, requireAdmin } from "@/lib/admin/requireAdmin";
 import { Aviso } from "@/features/social-metrics/components/SaudeColeta";
 import { AbasFinanceiro } from "@/features/casa/components/AbasFinanceiro";
 import {
-  AjustarEntradasFixas,
-  AjustarTetos,
   Recolhido,
   SeletorMes,
   TabelaMes,
@@ -64,14 +62,6 @@ export default async function PrevisoesPage({
             dados.orcamento.linhas,
             dados.orcamento.base,
           )}
-        />
-        <AjustarEntradasFixas
-          mes={dados.orcamento.mes}
-          linhas={dados.orcamento.linhas}
-        />
-        <AjustarTetos
-          mes={dados.orcamento.mes}
-          linhas={dados.orcamento.linhas}
         />
         <Recolhido titulo="Exceções (IPVA, viagem, avulso)">
           <LancarPrevisao

@@ -131,7 +131,12 @@ export async function gravarSaldo(q: Query, contaId: string, saldo: number) {
 }
 
 export type NovoEvento = {
-  tabela: "recorrencia" | "parametro" | "conta_saldo" | "orcamento";
+  tabela:
+    | "recorrencia"
+    | "parametro"
+    | "conta_saldo"
+    | "orcamento"
+    | "realizado_ajuste";
   registro_id: string | null; // null = parâmetro (chave text, sem uuid)
   chave?: string;
   acao: "criar" | "remover" | "editar";
