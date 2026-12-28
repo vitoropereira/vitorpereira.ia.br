@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   conciliar,
   escolherMes,
+  lerOrcamento,
   mesAtual,
   montarMes,
   type BaseConciliacao,
@@ -32,6 +33,20 @@ describe("mesAtual", () => {
     // 01/01 00:30 em UTC ainda é 31/12 em São Paulo
     expect(mesAtual(new Date("2027-01-01T00:30:00Z"))).toBe("2026-12");
     expect(mesAtual(new Date("2027-01-01T03:30:00Z"))).toBe("2027-01");
+  });
+});
+
+describe("lerOrcamento", () => {
+  it("não ordena pelo previsto: editar não pode trocar a linha de lugar", async () => {
+    const sqls: string[] = [];
+    await lerOrcamento(async (sql: string) => {
+      sqls.push(sql);
+      return { rows: [] };
+    }, "2027-01");
+    const linhas = sqls.find((s) => s.includes("v_orcamento_linha")) ?? "";
+    const ordem = linhas.slice(linhas.lastIndexOf("order by"));
+    expect(ordem).toContain("sugerido desc nulls last");
+    expect(ordem).not.toContain("previsto");
   });
 });
 
