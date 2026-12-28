@@ -14,6 +14,7 @@ const linha = (p: Partial<Linha> & Pick<Linha, "grupo">): Linha => ({
   categoriaId: null,
   recorrenciaId: null,
   descricao: p.grupo,
+  dia: null,
   previsto: 0,
   sugerido: null,
   certeza: "confirmada",
@@ -189,6 +190,18 @@ describe("conciliar", () => {
     ).toBe("pendente");
     expect(
       conciliar("2027-01", [fixa(0)], b("2027-01-15"))["fixa-alug"].status,
+    ).toBe("atrasado");
+  });
+
+  it("o dia da recorrência vence o dia típico da categoria", () => {
+    const dizimo = { ...fixa(0), dia: 3 };
+    const b = (ate: string) =>
+      base({ carregadoAte: ate, diaTipico: { "despesa:alug": 20 } });
+    expect(
+      conciliar("2027-01", [dizimo], b("2027-01-07"))["fixa-alug"].status,
+    ).toBe("pendente");
+    expect(
+      conciliar("2027-01", [dizimo], b("2027-01-08"))["fixa-alug"].status,
     ).toBe("atrasado");
   });
 

@@ -20,6 +20,7 @@ export type Linha = {
   categoriaId: string | null;
   recorrenciaId: string | null;
   descricao: string;
+  dia: number | null; // dia do mês da recorrência; null = sem dia certo
   previsto: number;
   sugerido: number | null;
   certeza: "confirmada" | "provavel" | "incerta";
@@ -95,16 +96,20 @@ export async function lerOrcamento(
       categoria_id: string | null;
       recorrencia_id: string | null;
       descricao: string;
+      dia: number | null;
       previsto: string;
       sugerido: string | null;
       certeza: Linha["certeza"];
       editado: boolean;
       realizado: string | null;
     }>(
-      `select to_char(competencia, 'YYYY-MM') as mes, grupo, categoria_id, recorrencia_id,
-              descricao, previsto, sugerido, certeza, editado, realizado
-         from casa_fin.v_orcamento_linha
-        order by competencia, previsto desc, descricao`,
+      // o nome dado na recorrência ("DÍZIMO") vence o da categoria ("Doação")
+      `select to_char(l.competencia, 'YYYY-MM') as mes, l.grupo, l.categoria_id, l.recorrencia_id,
+              coalesce(r.descricao, l.descricao) as descricao, r.dia_do_mes as dia,
+              l.previsto, l.sugerido, l.certeza, l.editado, l.realizado
+         from casa_fin.v_orcamento_linha l
+         left join casa_fin.recorrencia r on r.id = l.recorrencia_id
+        order by l.competencia, l.previsto desc, descricao`,
     ),
   ]);
   const { meses, mes } = escolherMes(
@@ -123,6 +128,7 @@ export async function lerOrcamento(
       categoriaId: r.categoria_id,
       recorrenciaId: r.recorrencia_id,
       descricao: r.descricao,
+      dia: r.dia ?? null,
       previsto: Number(r.previsto),
       sugerido: n(r.sugerido),
       certeza: r.certeza,
@@ -312,7 +318,7 @@ export function conciliar(
               ? "parcial"
               : semLancamento(
                   mes,
-                  b.diaTipico[`${tipo}:${l.categoriaId}`] ?? null,
+                  l.dia ?? b.diaTipico[`${tipo}:${l.categoriaId}`] ?? null,
                   b,
                 ),
         nota: null,
@@ -483,6 +489,7 @@ export async function gravarTeto(
 
 // Valor confirmado de uma entrada ou fixa: recorrência com a categoria, que
 // na leitura vence a sugestão. "Só neste mês" termina no próprio mês.
+// Ajustar o valor mantém o nome e o dia que a recorrência já tinha.
 export async function confirmarValor(
   q: Query,
   c: {
@@ -494,9 +501,13 @@ export async function confirmarValor(
   },
 ) {
   const { rows } = await q<{ id: string; descricao: string }>(
-    `insert into casa_fin.recorrencia (tipo, descricao, valor, inicio, fim, certeza, categoria_id)
-     select $1, c.nome, $2, $3, $4, 'confirmada', c.id
-       from casa_fin.categoria c where c.id = $5
+    `insert into casa_fin.recorrencia (tipo, descricao, valor, dia_do_mes, inicio, fim, certeza, categoria_id)
+     select $1, coalesce(a.descricao, c.nome), $2, a.dia_do_mes, $3, $4, 'confirmada', c.id
+       from casa_fin.categoria c
+       left join lateral (select descricao, dia_do_mes from casa_fin.recorrencia
+                           where ativa and tipo = $1 and categoria_id = c.id and inicio <= $3
+                           order by inicio desc, id limit 1) a on true
+      where c.id = $5
      returning id, descricao`,
     [c.tipo, c.valor, c.inicio, c.fim, c.categoriaId],
   );
