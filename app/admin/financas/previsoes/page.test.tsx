@@ -243,6 +243,31 @@ describe("/admin/financas/previsoes — dono", () => {
     expect(html).not.toContain("Quanto posso gastar");
   });
 
+  it.each([
+    // guardar 600 entra na conta; realizado null = mês ainda sem carga
+    ["2600", null, /Pelo previsto, sobram R\$\s2\.000,00/],
+    ["500", null, /Pelo previsto, faltam R\$\s100,00/],
+    ["600", null, /Pelo previsto, o mês fecha no zero/],
+    ["2600", "400", /Pelo realizado, faltam R\$\s200,00/],
+  ])("aviso no topo: previsto %s, realizado %s", async (prev, real, texto) => {
+    comUsuario("dono@y.com");
+    estado.db = criarFakeDb([
+      [
+        /v_orcamento_linha/,
+        [
+          {
+            ...linhaOrc("entrada", "Salário teste", prev, real, "cat-1"),
+            mes: "2026-12",
+          },
+        ],
+      ],
+      ...rotas,
+    ]);
+    const html = renderToStaticMarkup(await pagina("2026-12"));
+    expect(html).toMatch(texto);
+    expect(html.search(texto)).toBeLessThan(html.indexOf("<table"));
+  });
+
   it("realizado corrigido à mão: mostra o valor da carga e o botão de voltar", async () => {
     comUsuario("dono@y.com");
     estado.db = criarFakeDb([
