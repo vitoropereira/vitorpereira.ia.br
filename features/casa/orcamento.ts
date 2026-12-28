@@ -27,6 +27,8 @@ export type Linha = {
   editado: boolean;
   // null = o mês ainda não tem a carga dessa origem ("—")
   realizado: number | null;
+  // valor da carga, só quando `realizado` foi corrigido à mão (0008)
+  realizadoOrigem: number | null;
 };
 
 export type MesOrcamento = {
@@ -102,13 +104,20 @@ export async function lerOrcamento(
       certeza: Linha["certeza"];
       editado: boolean;
       realizado: string | null;
+      realizado_origem: string | null;
     }>(
-      // o nome dado na recorrência ("DÍZIMO") vence o da categoria ("Doação")
+      // o nome dado na recorrência ("DÍZIMO") vence o da categoria ("Doação");
+      // a correção à mão só vale onde a carga já trouxe um valor
       `select to_char(l.competencia, 'YYYY-MM') as mes, l.grupo, l.categoria_id, l.recorrencia_id,
               coalesce(r.descricao, l.descricao) as descricao, r.dia_do_mes as dia,
-              l.previsto, l.sugerido, l.certeza, l.editado, l.realizado
+              l.previsto, l.sugerido, l.certeza, l.editado,
+              case when l.realizado is not null then coalesce(a.valor, l.realizado) end as realizado,
+              case when a.id is not null then l.realizado end as realizado_origem
          from casa_fin.v_orcamento_linha l
          left join casa_fin.recorrencia r on r.id = l.recorrencia_id
+         left join casa_fin.realizado_ajuste a
+           on a.ativo and a.competencia = l.competencia and a.grupo = l.grupo
+          and a.categoria_id is not distinct from l.categoria_id
         order by l.competencia, l.previsto desc, descricao`,
     ),
   ]);
@@ -134,6 +143,7 @@ export async function lerOrcamento(
       certeza: r.certeza,
       editado: r.editado,
       realizado: n(r.realizado),
+      realizadoOrigem: n(r.realizado_origem ?? null),
     });
   return {
     meses,
@@ -500,6 +510,35 @@ export async function confirmarValor(
     fim: string | null;
   },
 ) {
+  // "Daqui em diante" troca também o "só neste mês" deste mês, que na view
+  // venceria e deixaria o número da tela como estava.
+  const removidas =
+    c.fim == null
+      ? (
+          await q<{ id: string; valor: string }>(
+            `update casa_fin.recorrencia set ativa = false
+              where ativa and contrato_id is null and tipo = $1 and categoria_id = $2
+                and date_trunc('month', inicio) = $3::date and date_trunc('month', fim) = $3::date
+             returning id, valor`,
+            [c.tipo, c.categoriaId, c.inicio],
+          )
+        ).rows
+      : [];
+  // Mesmo mês e mesma validade: edita a que existe. Duas iguais empatariam na
+  // view e o valor mostrado seria sorteado pelo id.
+  const editada = await q<{ id: string; descricao: string; antes: string }>(
+    `with a as (
+       select id, valor from casa_fin.recorrencia
+        where ativa and contrato_id is null and intervalo_meses = 1
+          and tipo = $1 and categoria_id = $5 and date_trunc('month', inicio) = $3::date
+          and date_trunc('month', fim) is not distinct from $4::date)
+     update casa_fin.recorrencia r set valor = $2, certeza = 'confirmada'
+       from a where r.id = a.id
+     returning r.id, r.descricao, a.valor as antes`,
+    [c.tipo, c.valor, c.inicio, c.fim, c.categoriaId],
+  );
+  if (editada.rows[0]) return { ...editada.rows[0], removidas };
+
   const { rows } = await q<{ id: string; descricao: string }>(
     `insert into casa_fin.recorrencia (tipo, descricao, valor, dia_do_mes, inicio, fim, certeza, categoria_id)
      select $1, coalesce(a.descricao, c.nome), $2, a.dia_do_mes, $3, $4, 'confirmada', c.id
@@ -510,6 +549,61 @@ export async function confirmarValor(
       where c.id = $5
      returning id, descricao`,
     [c.tipo, c.valor, c.inicio, c.fim, c.categoriaId],
+  );
+  return rows[0] ? { ...rows[0], antes: null, removidas } : null;
+}
+
+// Valor de uma exceção (recorrência sem categoria): vale para todos os meses dela.
+export async function gravarExcecao(q: Query, id: string, valor: number) {
+  const { rows } = await q<{ antes: string; depois: string }>(
+    `with a as (select id, valor from casa_fin.recorrencia
+                 where id = $1 and ativa and categoria_id is null)
+     update casa_fin.recorrencia r set valor = $2 from a where r.id = a.id
+     returning a.valor as antes, r.valor as depois`,
+    [id, valor],
+  );
+  return rows[0] ?? null;
+}
+
+export type GrupoRealizado = "entrada" | "fixa" | "variavel";
+
+type ChaveRealizado = {
+  competencia: string; // AAAA-MM-01
+  grupo: GrupoRealizado;
+  categoria_id: string | null;
+};
+
+// Correção do Realizado: só onde a carga já trouxe valor; o da carga não muda.
+export async function gravarRealizado(
+  q: Query,
+  k: ChaveRealizado,
+  valor: number,
+) {
+  const { rows } = await q<{ id: string; antes: string; origem: string }>(
+    `with l as (
+       select l.realizado as origem, coalesce(a.valor, l.realizado) as antes
+         from casa_fin.v_orcamento_linha l
+         left join casa_fin.realizado_ajuste a
+           on a.ativo and a.competencia = l.competencia and a.grupo = l.grupo
+          and a.categoria_id is not distinct from l.categoria_id
+        where l.competencia = $1 and l.grupo = $2 and l.categoria_id is not distinct from $3::uuid
+          and l.realizado is not null)
+     insert into casa_fin.realizado_ajuste (competencia, grupo, categoria_id, valor)
+     select $1::date, $2::text, $3::uuid, $4::numeric from l
+     on conflict (competencia, grupo, coalesce(categoria_id, '00000000-0000-0000-0000-000000000000'::uuid))
+     do update set valor = excluded.valor, ativo = true
+     returning id, (select antes from l) as antes, (select origem from l) as origem`,
+    [k.competencia, k.grupo, k.categoria_id, valor],
+  );
+  return rows[0] ?? null;
+}
+
+export async function desfazerRealizado(q: Query, k: ChaveRealizado) {
+  const { rows } = await q<{ id: string; antes: string }>(
+    `update casa_fin.realizado_ajuste set ativo = false
+      where ativo and competencia = $1 and grupo = $2 and categoria_id is not distinct from $3::uuid
+      returning id, valor as antes`,
+    [k.competencia, k.grupo, k.categoria_id],
   );
   return rows[0] ?? null;
 }

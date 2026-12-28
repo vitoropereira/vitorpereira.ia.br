@@ -15,6 +15,7 @@ const linha = (p: Partial<Linha> & Pick<Linha, "grupo">): Linha => ({
   recorrenciaId: null,
   descricao: p.grupo,
   dia: null,
+  realizadoOrigem: null,
   previsto: 0,
   sugerido: null,
   certeza: "confirmada",

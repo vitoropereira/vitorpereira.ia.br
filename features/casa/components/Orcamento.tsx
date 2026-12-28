@@ -1,8 +1,15 @@
+import { Fragment } from "react";
 import Link from "next/link";
 import { FormAcao } from "@/features/financas/components/FormAcao";
-import { campo } from "@/features/financas/components/estilos";
 import { brl } from "@/features/financas/components/formato";
-import { confirmarValores, salvarTetos } from "../actions";
+import {
+  confirmarValores,
+  corrigirRealizado,
+  salvarExcecao,
+  salvarGuardar,
+  salvarTetos,
+  voltarRealizado,
+} from "../actions";
 import {
   chaveLinha,
   type Bloco,
@@ -13,9 +20,10 @@ import {
 } from "../orcamento";
 import { mesCurto, mesLongo } from "../parametros";
 import { Secao } from "./Pecas";
+import { ValorEditavel } from "./ValorEditavel";
 
 // Orçamento do mês: uma tabela Previsto | Realizado | Diferença, preenchida
-// pelo banco. O Vitor só confere e ajusta (forms recolhidos abaixo).
+// pelo banco. O Vitor só confere e ajusta, clicando no próprio número.
 
 const num =
   "py-1.5 pl-2 text-right text-xs whitespace-nowrap tabular-nums sm:text-sm";
@@ -83,12 +91,7 @@ function Marca({ l }: { l: Linha }) {
     l.realizado == null
   )
     return (
-      <a
-        href={`#ajustar-${l.grupo}-${l.categoriaId}`}
-        className="ml-1 text-xs underline underline-offset-2"
-      >
-        informar valor
-      </a>
+      <span className="text-muted-foreground ml-1 text-xs">(a informar)</span>
     );
   if (l.editado && l.sugerido != null && l.sugerido !== l.previsto)
     return (
@@ -116,10 +119,84 @@ function Selo({ s, entrada }: { s?: Situacao; entrada: boolean }) {
   );
 }
 
+// O Previsto: teto nas variáveis, valor confirmado em entradas e fixas.
+// Parcelas (soma das faturas) e linhas sem categoria não têm o que gravar.
+function Previsto({ l, mes }: { l: Linha; mes: string }) {
+  if (!l.categoriaId) return brl(l.previsto);
+  if (l.grupo === "variavel")
+    return (
+      <ValorEditavel
+        rotulo={`Previsto de ${l.descricao}`}
+        valor={l.previsto}
+        campo={`teto_${l.categoriaId}`}
+        fixos={{ competencia: mes }}
+        action={salvarTetos}
+        nota={`Teto só de ${mesCurto(mes)}.`}
+      />
+    );
+  const tipo = l.grupo === "entrada" ? "receita" : "despesa";
+  return (
+    <ValorEditavel
+      rotulo={`Previsto de ${l.descricao}`}
+      valor={l.previsto}
+      campo={`valor_${tipo}_${l.categoriaId}`}
+      fixos={{ competencia: mes }}
+      action={confirmarValores}
+      mesDoEscopo={mesCurto(mes)}
+    />
+  );
+}
+
+const chaveRealizado = (l: Linha, mes: string) => ({
+  competencia: mes,
+  grupo: l.grupo,
+  categoria_id: l.categoriaId ?? "",
+});
+
+const origemDe = (l: Linha) =>
+  l.grupo === "variavel" ? "da fatura e do extrato" : "do extrato";
+
+function Realizado({ l, mes }: { l: Linha; mes: string }) {
+  if (l.realizado == null) return traco;
+  return (
+    <ValorEditavel
+      rotulo={`Realizado de ${l.descricao}`}
+      valor={l.realizado}
+      campo="valor"
+      fixos={chaveRealizado(l, mes)}
+      action={corrigirRealizado}
+      alerta={`Este valor veio ${origemDe(l)} (${brl(l.realizadoOrigem ?? l.realizado)}). Quer trocar mesmo assim?`}
+    />
+  );
+}
+
+function Corrigido({ l, mes }: { l: Linha; mes: string }) {
+  if (l.realizadoOrigem == null) return null;
+  return (
+    <tr>
+      <td colSpan={4} className="pb-1.5 pl-3">
+        <div className="flex flex-wrap items-center gap-2 text-xs">
+          <span className="text-amber-600">
+            realizado ajustado à mão · valor {origemDe(l)}:{" "}
+            {brl(l.realizadoOrigem)}
+          </span>
+          <FormAcao action={voltarRealizado} rotulo="Voltar ao original">
+            {Object.entries(chaveRealizado(l, mes)).map(([k, v]) => (
+              <input key={k} type="hidden" name={k} value={v} />
+            ))}
+          </FormAcao>
+        </div>
+      </td>
+    </tr>
+  );
+}
+
 function Linhas({
+  mes,
   bloco,
   situacoes,
 }: {
+  mes: string;
   bloco: Bloco;
   situacoes: Record<string, Situacao>;
 }) {
@@ -141,26 +218,28 @@ function Linhas({
       </tr>
       {/* parcelas é uma linha só: o total do bloco já é ela */}
       {(bloco.id === "parcelas" ? [] : bloco.linhas).map((l) => (
-        <tr
-          key={`${l.grupo}-${l.categoriaId ?? l.descricao}`}
-          className="text-muted-foreground"
-        >
-          <td className="py-1.5 pl-3 [overflow-wrap:anywhere]">
-            <span className="text-foreground">{l.descricao}</span>
-            <Selo
-              s={situacoes[chaveLinha(l)]}
-              entrada={l.grupo === "entrada"}
-            />
-            <Marca l={l} />
-          </td>
-          <td className={num}>{brl(l.previsto)}</td>
-          <td className={num}>
-            {l.realizado == null ? traco : brl(l.realizado)}
-          </td>
-          <td className={`${num} ${dif}`}>
-            <Diferenca linha={l} saida={bloco.saida} />
-          </td>
-        </tr>
+        <Fragment key={`${l.grupo}-${l.categoriaId ?? l.descricao}`}>
+          <tr className="text-muted-foreground">
+            <td className="py-1.5 pl-3 [overflow-wrap:anywhere]">
+              <span className="text-foreground">{l.descricao}</span>
+              <Selo
+                s={situacoes[chaveLinha(l)]}
+                entrada={l.grupo === "entrada"}
+              />
+              <Marca l={l} />
+            </td>
+            <td className={num}>
+              <Previsto l={l} mes={mes} />
+            </td>
+            <td className={num}>
+              <Realizado l={l} mes={mes} />
+            </td>
+            <td className={`${num} ${dif}`}>
+              <Diferenca linha={l} saida={bloco.saida} />
+            </td>
+          </tr>
+          <Corrigido l={l} mes={mes} />
+        </Fragment>
       ))}
     </tbody>
   );
@@ -203,7 +282,7 @@ export function TabelaMes({
           </thead>
           {blocos.map((b) =>
             b.linhas.length > 0 ? (
-              <Linhas key={b.id} bloco={b} situacoes={situacoes} />
+              <Linhas key={b.id} mes={mes} bloco={b} situacoes={situacoes} />
             ) : null,
           )}
           {excecoes.length > 0 && (
@@ -227,8 +306,15 @@ export function TabelaMes({
                     />
                   </td>
                   <td className={num}>
-                    {l.grupo === "excecao_entrada" ? "+" : "−"}
-                    {brl(l.previsto)}
+                    <ValorEditavel
+                      rotulo={`Previsto de ${l.descricao}`}
+                      valor={l.previsto}
+                      sinal={l.grupo === "excecao_entrada" ? "+" : "−"}
+                      campo="valor"
+                      fixos={{ id: l.recorrenciaId ?? "" }}
+                      action={salvarExcecao}
+                      nota="Vale para todos os meses desta exceção."
+                    />
                   </td>
                   <td className={num}>{traco}</td>
                   <td className={`${num} ${dif}`}>{traco}</td>
@@ -241,7 +327,15 @@ export function TabelaMes({
               <th scope="row" className="pt-3 pb-1 text-left font-semibold">
                 Guardar
               </th>
-              <td className={`${num} pt-3`}>{brl(guardar)}</td>
+              <td className={`${num} pt-3`}>
+                <ValorEditavel
+                  rotulo="Guardar por mês"
+                  valor={guardar}
+                  campo="valor"
+                  action={salvarGuardar}
+                  nota="Vale para todos os meses."
+                />
+              </td>
               <td className={`${num} pt-3`}>
                 {sobra.realizado == null ? traco : brl(guardar)}
               </td>
@@ -270,118 +364,18 @@ export function TabelaMes({
         </table>
       </div>
       <p className="text-muted-foreground text-xs">
-        Sugestão do histórico: entradas e fixas que se repetem nos últimos meses
-        de extrato; tetos pela média dos 3 últimos meses de fatura.
-        &quot;—&quot; = o mês ainda não tem a carga daquela parte. Atrasado = a
-        carga já passou do dia em que a conta costuma cair e ela não veio.
+        Clique num valor sublinhado para editar. Sugestão do histórico: entradas
+        e fixas que se repetem nos últimos meses de extrato; tetos pela média
+        dos 3 últimos meses de fatura. &quot;—&quot; = o mês ainda não tem a
+        carga daquela parte. Atrasado = a carga já passou do dia em que a conta
+        costuma cair e ela não veio.
       </p>
     </Secao>
   );
 }
 
-const rotulo = "text-muted-foreground flex flex-col gap-1 text-xs";
 const recolhido =
   "bg-card rounded-lg border p-4 [&_summary]:cursor-pointer [&_summary]:text-sm [&_summary]:font-medium";
-
-export function AjustarEntradasFixas({
-  mes,
-  linhas,
-}: {
-  mes: string;
-  linhas: Linha[];
-}) {
-  // entradas primeiro, depois fixas (a leitura vem por valor)
-  const editaveis = ["entrada", "fixa"].flatMap((g) =>
-    linhas.filter((l) => l.grupo === g && l.categoriaId),
-  );
-  if (editaveis.length === 0) return null;
-  // Entrada "a informar" (a FAB até o contracheque): o ajuste já abre.
-  const aInformar = editaveis.some(
-    (l) =>
-      l.grupo === "entrada" &&
-      l.certeza !== "confirmada" &&
-      l.realizado == null,
-  );
-  return (
-    <details className={recolhido} open={aInformar}>
-      <summary>Ajustar entradas e fixas de {mesCurto(mes)}</summary>
-      <FormAcao
-        action={confirmarValores}
-        rotulo="Salvar valores"
-        className="mt-3 flex flex-col items-start gap-3"
-      >
-        <input type="hidden" name="competencia" value={mes} />
-        <p className="text-muted-foreground text-xs">
-          Preencha só o que mudou (ex.: o líquido do contracheque). Campo vazio
-          fica como está.
-        </p>
-        <div className="grid w-full gap-3 sm:grid-cols-2 lg:grid-cols-3">
-          {editaveis.map((l) => (
-            <label key={`${l.grupo}-${l.categoriaId}`} className={rotulo}>
-              {l.descricao}
-              <input
-                id={`ajustar-${l.grupo}-${l.categoriaId}`}
-                name={`valor_${l.grupo === "entrada" ? "receita" : "despesa"}_${l.categoriaId}`}
-                inputMode="decimal"
-                placeholder={brl(l.previsto)}
-                className={campo}
-              />
-            </label>
-          ))}
-        </div>
-        <label className={rotulo}>
-          Vale
-          <select name="ate" defaultValue="mes" className={campo}>
-            <option value="mes">Só em {mesCurto(mes)}</option>
-            <option value="diante">De {mesCurto(mes)} em diante</option>
-          </select>
-        </label>
-      </FormAcao>
-    </details>
-  );
-}
-
-export function AjustarTetos({
-  mes,
-  linhas,
-}: {
-  mes: string;
-  linhas: Linha[];
-}) {
-  const variaveis = linhas.filter(
-    (l) => l.grupo === "variavel" && l.categoriaId,
-  );
-  if (variaveis.length === 0) return null;
-  return (
-    <details className={recolhido}>
-      <summary>Ajustar tetos das variáveis de {mesCurto(mes)}</summary>
-      <FormAcao
-        action={salvarTetos}
-        rotulo="Salvar tetos"
-        className="mt-3 flex flex-col items-start gap-3"
-      >
-        <input type="hidden" name="competencia" value={mes} />
-        <p className="text-muted-foreground text-xs">
-          O teto sugerido é a média dos 3 últimos meses. Preencha só o que
-          quiser trocar.
-        </p>
-        <div className="grid w-full gap-3 sm:grid-cols-2 lg:grid-cols-3">
-          {variaveis.map((l) => (
-            <label key={l.categoriaId} className={rotulo}>
-              {l.descricao}
-              <input
-                name={`teto_${l.categoriaId}`}
-                inputMode="decimal"
-                placeholder={brl(l.previsto)}
-                className={campo}
-              />
-            </label>
-          ))}
-        </div>
-      </FormAcao>
-    </details>
-  );
-}
 
 export function Recolhido({
   titulo,

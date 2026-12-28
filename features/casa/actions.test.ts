@@ -16,11 +16,14 @@ vi.mock("./db", () => ({ getCasaDb: () => estado.db }));
 
 import {
   confirmarValores,
+  corrigirRealizado,
   lancarPrevisao,
   removerPrevisao,
+  salvarExcecao,
   salvarGuardar,
   salvarSaldo,
   salvarTetos,
+  voltarRealizado,
 } from "./actions";
 
 const ID = "3f1c2b4e-1111-4222-8333-444455556666";
@@ -42,6 +45,11 @@ const previsao = {
   valor: "800",
   inicio: "2027-02",
   repete: "uma",
+};
+const linhaReal = {
+  competencia: "2026-12",
+  grupo: "entrada",
+  categoria_id: CAT,
 };
 const linha = {
   id: ID,
@@ -109,6 +117,12 @@ const acoes = [
         }),
       ),
   ],
+  ["salvarExcecao", () => salvarExcecao(null, form({ id: ID, valor: "9" }))],
+  [
+    "corrigirRealizado",
+    () => corrigirRealizado(null, form({ ...linhaReal, valor: "9" })),
+  ],
+  ["voltarRealizado", () => voltarRealizado(null, form(linhaReal))],
 ] as const;
 
 describe("Previsões — resistência: quem não é o dono não gera query", () => {
@@ -117,7 +131,7 @@ describe("Previsões — resistência: quem não é o dono não gera query", () 
     ["socio@y.com", 403],
     ["root@y.com", 403],
     ["outro@y.com", 403], // listado em casa, mas não é o CASA_OWNER_EMAIL
-  ])("%s → %i nas 6 actions, 0 queries", async (email, status) => {
+  ])("%s → %i nas 9 actions, 0 queries", async (email, status) => {
     comUsuario(email);
     for (const [, acao] of acoes) {
       const r = await acao();
@@ -317,13 +331,11 @@ describe("Orçamento do mês — tetos e valores confirmados", () => {
         [`valor_despesa_${CAT}`]: "10",
       }),
     );
-    expect(db().chamadas[0].params).toEqual([
-      "despesa",
-      10,
-      "2027-01-01",
-      null,
-      CAT,
-    ]);
+    expect(
+      db().chamadas.find((c) =>
+        /insert into casa_fin\.recorrencia/.test(c.text),
+      )?.params,
+    ).toEqual(["despesa", 10, "2027-01-01", null, CAT]);
   });
 
   it("valores: categoria inexistente = 404 e nada gravado de trilha; tipo forjado = 400", async () => {
@@ -350,5 +362,95 @@ describe("Orçamento do mês — tetos e valores confirmados", () => {
         }),
       ),
     ).toMatchObject({ status: 400 });
+  });
+});
+
+describe("Edição na tabela", () => {
+  it("valor já confirmado no mesmo mês e validade: edita, não cria outro", async () => {
+    comUsuario("dono@y.com");
+    estado.db = criarFakeDb([
+      [
+        /set valor = \$2, certeza/,
+        [{ id: ID, descricao: "x", antes: "3000.00" }],
+      ],
+    ]);
+    expect(
+      await confirmarValores(
+        null,
+        form({
+          competencia: "2027-01",
+          ate: "mes",
+          [`valor_despesa_${CAT}`]: "3.400",
+        }),
+      ),
+    ).toEqual({ ok: true });
+    const textos = db().chamadas.map((c) => c.text);
+    expect(
+      textos.some((t) => /insert into casa_fin\.recorrencia/.test(t)),
+    ).toBe(false);
+    // "só neste mês" não desativa nada
+    expect(textos.some((t) => /set ativa = false/.test(t))).toBe(false);
+    const ev = db().chamadas.at(-1)!;
+    expect(ev.params[3]).toBe("editar");
+    expect(ev.params[5]).toBe('{"valor":"3000.00"}');
+  });
+
+  it("em diante: desativa o 'só neste mês' do mesmo mês, com trilha", async () => {
+    comUsuario("dono@y.com");
+    estado.db = criarFakeDb([
+      [/set ativa = false/, [{ id: CAT, valor: "50.00" }]],
+      [/insert into casa_fin\.recorrencia/, [{ id: ID, descricao: "x" }]],
+    ]);
+    await confirmarValores(
+      null,
+      form({
+        competencia: "2027-01",
+        ate: "diante",
+        [`valor_despesa_${CAT}`]: "60",
+      }),
+    );
+    const ev = db().chamadas.filter((c) => /casa_fin\.evento/.test(c.text));
+    expect(ev.map((c) => c.params[3])).toEqual(["remover", "criar"]);
+  });
+
+  it("realizado: grava só na tabela de correção e guarda o valor da carga na trilha", async () => {
+    comUsuario("dono@y.com");
+    estado.db = criarFakeDb([
+      [
+        /insert into casa_fin\.realizado_ajuste/,
+        [{ id: ID, antes: "9558.06", origem: "9558.06" }],
+      ],
+    ]);
+    expect(
+      await corrigirRealizado(
+        null,
+        form({ ...linhaReal, valor: "9.000,00", ator_email: "forjado@x.com" }),
+      ),
+    ).toEqual({ ok: true });
+    const [ins, ev] = db().chamadas;
+    expect(ins.params).toEqual(["2026-12-01", "entrada", CAT, 9000]);
+    expect(ins.text).not.toMatch(/update casa_fin\.(lancamento|fatura)/);
+    expect(ev.params[0]).toBe("realizado_ajuste");
+    expect(ev.params[5]).toContain('"origem":"9558.06"');
+    expect(JSON.stringify(db().chamadas)).not.toContain("forjado");
+  });
+
+  it("realizado: mês sem carga = 404 sem trilha; grupo, categoria ou valor inválido = 400", async () => {
+    comUsuario("dono@y.com");
+    estado.db = criarFakeDb([]);
+    const f = { ...linhaReal, valor: "1" };
+    expect(await corrigirRealizado(null, form(f))).toMatchObject({
+      status: 404,
+    });
+    expect(db().chamadas.some((c) => /evento/.test(c.text))).toBe(false);
+    for (const ruim of [
+      { grupo: "parcela" },
+      { categoria_id: "1 or 1=1" },
+      { valor: "-1" },
+      { valor: "" },
+    ])
+      expect(
+        await corrigirRealizado(null, form({ ...f, ...ruim })),
+      ).toMatchObject({ status: 400 });
   });
 });

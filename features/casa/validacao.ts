@@ -152,3 +152,28 @@ export const valores = z.preprocess(
       itens: d.itens,
     })),
 );
+
+export const excecao = z.object({
+  id: z.string().uuid("Registro inválido"),
+  valor: valorPositivo,
+});
+
+// Linha do Realizado; categoria vazia = a linha "sem categoria".
+export const linhaRealizado = z.object({
+  competencia: mes.transform((m) => `${m}-01`),
+  grupo: z.enum(["entrada", "fixa", "variavel"], "Linha inválida"),
+  categoria_id: z.preprocess(
+    (v) => (v === "" ? null : v),
+    z.string().regex(UUID, "Categoria inválida").nullable(),
+  ),
+});
+
+export const realizado = linhaRealizado.extend({
+  valor: z.preprocess(
+    lerDinheiro,
+    z
+      .number("Valor inválido")
+      .min(0, "Não pode ser negativo")
+      .max(1e9, "Valor alto demais"),
+  ),
+});

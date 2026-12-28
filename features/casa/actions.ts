@@ -13,7 +13,13 @@ import {
   registrarEvento,
   type NovoEvento,
 } from "./previsoes";
-import { confirmarValor, gravarTeto } from "./orcamento";
+import {
+  confirmarValor,
+  desfazerRealizado,
+  gravarExcecao,
+  gravarRealizado,
+  gravarTeto,
+} from "./orcamento";
 import * as v from "./validacao";
 
 export type Resultado =
@@ -183,14 +189,74 @@ export async function confirmarValores(
         fim: d.fim,
       });
       if (!r) return null;
+      for (const x of r.removidas)
+        feitos.push({
+          tabela: "recorrencia",
+          registro_id: x.id,
+          acao: "remover",
+          antes: { valor: x.valor },
+          depois: null,
+        });
       feitos.push({
         tabela: "recorrencia",
         registro_id: r.id,
-        acao: "criar",
-        antes: null,
+        acao: r.antes == null ? "criar" : "editar",
+        antes: r.antes == null ? null : { valor: r.antes },
         depois: { ...i, inicio: d.inicio, fim: d.fim, descricao: r.descricao },
       });
     }
     return feitos;
+  });
+}
+
+export async function salvarExcecao(
+  _p: Resultado | null,
+  fd: FormData,
+): Promise<Resultado> {
+  return executar(fd, v.excecao, async (q, { id, valor }) => {
+    const r = await gravarExcecao(q, id, valor);
+    if (!r) return null;
+    return {
+      tabela: "recorrencia",
+      registro_id: id,
+      acao: "editar",
+      antes: { valor: r.antes },
+      depois: { valor: r.depois },
+    };
+  });
+}
+
+// Correção à mão do Realizado: a trilha guarda o valor da carga na hora.
+export async function corrigirRealizado(
+  _p: Resultado | null,
+  fd: FormData,
+): Promise<Resultado> {
+  return executar(fd, v.realizado, async (q, { valor, ...k }) => {
+    const r = await gravarRealizado(q, k, valor);
+    if (!r) return null;
+    return {
+      tabela: "realizado_ajuste",
+      registro_id: r.id,
+      acao: "editar",
+      antes: { valor: r.antes, origem: r.origem },
+      depois: { ...k, valor },
+    };
+  });
+}
+
+export async function voltarRealizado(
+  _p: Resultado | null,
+  fd: FormData,
+): Promise<Resultado> {
+  return executar(fd, v.linhaRealizado, async (q, k) => {
+    const r = await desfazerRealizado(q, k);
+    if (!r) return null;
+    return {
+      tabela: "realizado_ajuste",
+      registro_id: r.id,
+      acao: "remover",
+      antes: { ...k, valor: r.antes },
+      depois: null,
+    };
   });
 }
