@@ -1,5 +1,12 @@
 import { describe, expect, it } from "vitest";
-import { fimDe, guardar, previsaoNova, saldo } from "./validacao";
+import {
+  excecao,
+  fimDe,
+  guardar,
+  previsaoNova,
+  saldo,
+  valores,
+} from "./validacao";
 
 const base = {
   tipo: "despesa",
@@ -90,5 +97,23 @@ describe("guardar e saldo", () => {
       }).saldo,
     ).toBe(-1000.5);
     expect(saldo.safeParse({ conta_id: "x", saldo: "1" }).success).toBe(false);
+  });
+});
+
+describe("valores do orçamento", () => {
+  const cat = "3f1c2b4e-1111-4222-8333-444455556666";
+  const ler = (valor: string) =>
+    valores.safeParse({
+      competencia: "2027-01",
+      ate: "diante",
+      [`valor_despesa_${cat}`]: valor,
+    });
+  it("entrada e fixa aceitam zero; negativo recusa", () => {
+    expect(ler("0").data?.itens[0].valor).toBe(0);
+    expect(ler("0,00").data?.itens[0].valor).toBe(0);
+    expect(ler("-1").success).toBe(false);
+  });
+  it("exceção continua exigindo valor maior que zero", () => {
+    expect(excecao.safeParse({ id: cat, valor: "0" }).success).toBe(false);
   });
 });
