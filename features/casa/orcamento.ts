@@ -108,6 +108,7 @@ export async function lerOrcamento(
     }>(
       // o nome dado na recorrência ("DÍZIMO") vence o da categoria ("Doação");
       // a correção à mão só vale onde a carga já trouxe um valor
+      // ordem pela sugestão: pelo previsto, a linha trocava de lugar ao ser editada
       `select to_char(l.competencia, 'YYYY-MM') as mes, l.grupo, l.categoria_id, l.recorrencia_id,
               coalesce(r.descricao, l.descricao) as descricao, r.dia_do_mes as dia,
               l.previsto, l.sugerido, l.certeza, l.editado,
@@ -118,7 +119,7 @@ export async function lerOrcamento(
          left join casa_fin.realizado_ajuste a
            on a.ativo and a.competencia = l.competencia and a.grupo = l.grupo
           and a.categoria_id is not distinct from l.categoria_id
-        order by l.competencia, l.previsto desc, descricao`,
+        order by l.competencia, l.sugerido desc nulls last, descricao`,
     ),
   ]);
   const { meses, mes } = escolherMes(
