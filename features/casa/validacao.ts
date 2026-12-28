@@ -15,6 +15,14 @@ const valorPositivo = z.preprocess(
     .max(1e9, "Valor alto demais"),
 );
 
+const valorOuZero = z.preprocess(
+  lerDinheiro,
+  z
+    .number("Valor inválido")
+    .min(0, "Não pode ser negativo")
+    .max(1e9, "Valor alto demais"),
+);
+
 export const previsaoNova = z
   .object({
     tipo: z.enum(["receita", "despesa"], "Tipo inválido"),
@@ -107,13 +115,7 @@ export const tetos = z.preprocess(
       .array(
         z.object({
           categoria_id: z.string().regex(UUID, "Categoria inválida"),
-          teto: z.preprocess(
-            lerDinheiro,
-            z
-              .number("Valor inválido")
-              .min(0, "Não pode ser negativo")
-              .max(1e9, "Valor alto demais"),
-          ),
+          teto: valorOuZero,
         }),
       )
       .min(1, "Preencha ao menos um teto")
@@ -140,7 +142,7 @@ export const valores = z.preprocess(
           z.object({
             tipo: z.enum(["receita", "despesa"], "Tipo inválido"),
             categoria_id: z.string().regex(UUID, "Categoria inválida"),
-            valor: valorPositivo,
+            valor: valorOuZero, // zero = neste mês a linha não conta
           }),
         )
         .min(1, "Preencha ao menos um valor")
@@ -169,11 +171,5 @@ export const linhaRealizado = z.object({
 });
 
 export const realizado = linhaRealizado.extend({
-  valor: z.preprocess(
-    lerDinheiro,
-    z
-      .number("Valor inválido")
-      .min(0, "Não pode ser negativo")
-      .max(1e9, "Valor alto demais"),
-  ),
+  valor: valorOuZero,
 });
