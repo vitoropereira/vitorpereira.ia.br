@@ -18,7 +18,7 @@ import {
   type MesOrcamento,
   type Situacao,
 } from "../orcamento";
-import { mesCurto, mesLongo } from "../parametros";
+import { mesAnterior, mesCurto, mesLongo } from "../parametros";
 import { Secao } from "./Pecas";
 import { ValorEditavel } from "./ValorEditavel";
 
@@ -93,6 +93,14 @@ function Marca({ l }: { l: Linha }) {
     return (
       <span className="text-muted-foreground ml-1 text-xs">(a informar)</span>
     );
+  if (
+    l.grupo === "parcela" &&
+    l.certeza !== "confirmada" &&
+    l.realizado == null
+  )
+    return (
+      <span className="text-muted-foreground ml-1 text-xs">(estimativa)</span>
+    );
   if (l.editado && l.sugerido != null && l.sugerido !== l.previsto)
     return (
       <span className="text-muted-foreground ml-1 text-xs">
@@ -120,7 +128,7 @@ function Selo({ s, entrada }: { s?: Situacao; entrada: boolean }) {
 }
 
 // O Previsto: teto nas variáveis, valor confirmado em entradas e fixas.
-// Parcelas (soma das faturas) e linhas sem categoria não têm o que gravar.
+// Cartão (total das faturas) e linhas sem categoria não têm o que gravar.
 function Previsto({ l, mes }: { l: Linha; mes: string }) {
   if (!l.categoriaId) return brl(l.previsto);
   if (l.grupo === "variavel")
@@ -153,11 +161,9 @@ const chaveRealizado = (l: Linha, mes: string) => ({
   categoria_id: l.categoriaId ?? "",
 });
 
-const origemDe = (l: Linha) =>
-  l.grupo === "variavel" ? "da fatura e do extrato" : "do extrato";
-
 function Realizado({ l, mes }: { l: Linha; mes: string }) {
   if (l.realizado == null) return traco;
+  if (l.grupo === "parcela") return brl(l.realizado);
   return (
     <ValorEditavel
       rotulo={`Realizado de ${l.descricao}`}
@@ -165,7 +171,7 @@ function Realizado({ l, mes }: { l: Linha; mes: string }) {
       campo="valor"
       fixos={chaveRealizado(l, mes)}
       action={corrigirRealizado}
-      alerta={`Este valor veio ${origemDe(l)} (${brl(l.realizadoOrigem ?? l.realizado)}). Quer trocar mesmo assim?`}
+      alerta={`Este valor veio do extrato (${brl(l.realizadoOrigem ?? l.realizado)}). Quer trocar mesmo assim?`}
     />
   );
 }
@@ -177,7 +183,7 @@ function Corrigido({ l, mes }: { l: Linha; mes: string }) {
       <td colSpan={4} className="pb-1.5 pl-3">
         <div className="flex flex-wrap items-center gap-2 text-xs">
           <span className="text-amber-600">
-            realizado ajustado à mão · valor {origemDe(l)}:{" "}
+            realizado ajustado à mão · valor do extrato:{" "}
             {brl(l.realizadoOrigem)}
           </span>
           <FormAcao action={voltarRealizado} rotulo="Voltar ao original">
@@ -205,6 +211,15 @@ function Linhas({
       <tr className="border-t">
         <th scope="rowgroup" className="pt-3 pb-1 text-left font-semibold">
           {bloco.titulo}
+          {/* o detalhe é por mês de consumo: o anterior ao do vencimento */}
+          {bloco.id === "parcelas" && bloco.total.realizado != null && (
+            <Link
+              href={`/admin/financas?mes=${mesAnterior(mes)}`}
+              className="ml-2 text-xs font-normal underline underline-offset-4"
+            >
+              ver compras
+            </Link>
+          )}
         </th>
         <td className={`${num} pt-3 font-semibold`}>
           {brl(bloco.total.previsto)}
@@ -216,8 +231,7 @@ function Linhas({
           <Diferenca linha={bloco.total} saida={bloco.saida} />
         </td>
       </tr>
-      {/* parcelas é uma linha só: o total do bloco já é ela */}
-      {(bloco.id === "parcelas" ? [] : bloco.linhas).map((l) => (
+      {bloco.linhas.map((l) => (
         <Fragment key={`${l.grupo}-${l.categoriaId ?? l.descricao}`}>
           <tr className="text-muted-foreground">
             <td className="py-1.5 pl-3 [overflow-wrap:anywhere]">
@@ -390,9 +404,11 @@ export function TabelaMes({
       <p className="text-muted-foreground text-xs">
         Clique num valor sublinhado para editar. Sugestão do histórico: entradas
         e fixas que se repetem nos últimos meses de extrato; tetos pela média
-        dos 3 últimos meses de fatura. &quot;—&quot; = o mês ainda não tem a
-        carga daquela parte. Atrasado = a carga já passou do dia em que a conta
-        costuma cair e ela não veio.
+        dos 3 últimos meses de extrato. Cartão: a fatura inteira, no mês em que
+        vence; antes de ela chegar, parcelas já contratadas mais a média das
+        compras. &quot;—&quot; = o mês ainda não tem a carga daquela parte.
+        Atrasado = a carga já passou do dia em que a conta costuma cair e ela
+        não veio.
       </p>
     </Secao>
   );
