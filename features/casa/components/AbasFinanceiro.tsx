@@ -1,12 +1,10 @@
 import Link from "next/link";
 
-// Abas "Dados financeiros · Acordo 4trip". Só o dono as vê: a página decide
-// no servidor (pela seção `casa`) se renderiza isto; o sócio não recebe nem o
-// rótulo da outra aba.
+// Abas das finanças da casa, só em páginas que exigem a seção `casa`.
+// O Acordo 4trip fica fora: tem página própria, aberta pelo índice do admin.
 const ABAS = [
   ["casa", "Dados financeiros", "/admin/financas"],
   ["previsoes", "Orçamento", "/admin/financas/previsoes"],
-  ["acordo", "Acordo 4trip", "/admin/financas/acordo-4trip"],
 ] as const;
 
 export function AbasFinanceiro({ ativa }: { ativa: (typeof ABAS)[number][0] }) {

@@ -1,6 +1,5 @@
 import Link from "next/link";
 import { requireAdmin } from "@/lib/admin/requireAdmin";
-import { AbasFinanceiro } from "@/features/casa/components/AbasFinanceiro";
 import { Aviso } from "@/features/social-metrics/components/SaudeColeta";
 import { Notas } from "@/features/financas/components/Notas";
 import { Parcelas } from "@/features/financas/components/Parcelas";
@@ -20,7 +19,7 @@ type Props = { searchParams: Promise<{ aba?: string }> };
 
 export default async function AcordoPage({ searchParams }: Props) {
   // Antes de qualquer query: sem sessão ou sem a seção, o banco não é tocado.
-  const admin = await requireAdmin("financas");
+  await requireAdmin("financas");
 
   const { aba } = await searchParams;
   const ativa = aba === "parcelas" ? "parcelas" : "notas";
@@ -44,7 +43,6 @@ export default async function AcordoPage({ searchParams }: Props) {
         <Link href="/admin" className="text-xs underline underline-offset-4">
           ← Admin
         </Link>
-        {admin.sections.includes("casa") && <AbasFinanceiro ativa="acordo" />}
         <h1 className="text-xl font-semibold">Acordo 4trip</h1>
         <nav aria-label="Abas" className="flex gap-2 text-sm">
           {(

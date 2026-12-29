@@ -130,11 +130,12 @@ describe("/admin/financas/acordo-4trip — conteúdo", () => {
     expect(html).not.toMatch(/href="\/admin\/financas"/);
   });
 
-  it("o dono vê as abas, com o acordo ativo", async () => {
+  it("o dono vê o acordo em página própria, sem as abas da casa", async () => {
     comUsuario("dono@y.com");
     estado.db = criarFakeDb(rotas);
     const html = renderToStaticMarkup(await FinancasPage(props()));
-    expect(html).toContain("Dados financeiros");
+    expect(html).not.toContain("Dados financeiros");
+    expect(html).toContain('href="/admin"');
     expect(html).toContain('href="/admin/financas/acordo-4trip?aba=parcelas"');
   });
 

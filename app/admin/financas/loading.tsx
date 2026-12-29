@@ -15,7 +15,6 @@ export default function Carregando() {
       <div className="flex gap-4">
         <Barra className="h-5 w-32" />
         <Barra className="h-5 w-24" />
-        <Barra className="h-5 w-24" />
       </div>
       <Barra className="h-8 w-56" />
       <div className="flex flex-wrap gap-2">

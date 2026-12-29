@@ -264,7 +264,8 @@ describe("/admin/financas — conteúdo", () => {
     comUsuario("Dono@Y.com");
     const html = renderToStaticMarkup(await DadosFinanceirosPage(props()));
     expect(html).toContain("Dados financeiros");
-    expect(html).toContain('href="/admin/financas/acordo-4trip"');
+    expect(html).toContain('href="/admin/financas/previsoes"');
+    expect(html).not.toContain("acordo-4trip");
     expect(html).toContain("fevereiro de 2000");
     expect(html).toContain("parcial");
     expect(html).toContain("Consolidado da casa");
