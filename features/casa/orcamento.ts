@@ -2,7 +2,7 @@ import { brl } from "@/features/financas/components/formato";
 import type { Query } from "./db";
 import { diaMes } from "./parametros";
 
-// Orçamento do mês: leitura das views da 0007 (a sugestão já vem calculada do
+// Orçamento do mês: leitura das views da 0007/0010 (a sugestão já vem calculada do
 // banco), a conta da tabela do mês e as duas escritas da tela (teto de
 // variável e valor confirmado de entrada/fixa). Toda query parametrizada; a
 // entrada já chega validada (validacao.ts) e autorizada (actions.ts).
@@ -10,7 +10,7 @@ import { diaMes } from "./parametros";
 export type Grupo =
   | "entrada"
   | "fixa"
-  | "parcela"
+  | "parcela" // o cartão: faturas que vencem no mês, menos o devolvido (0010)
   | "variavel"
   | "excecao_entrada"
   | "excecao_saida";
@@ -394,8 +394,8 @@ function total(ls: Linha[]): Total {
 const BLOCOS: Omit<Bloco, "linhas" | "total">[] = [
   { id: "entradas", titulo: "Entradas", saida: false },
   { id: "fixas", titulo: "Fixas", saida: true },
-  { id: "parcelas", titulo: "Parcelas de cartão", saida: true },
-  { id: "variaveis", titulo: "Variáveis", saida: true },
+  { id: "parcelas", titulo: "Cartão", saida: true },
+  { id: "variaveis", titulo: "Variáveis (Pix e boleto)", saida: true },
 ];
 
 const DO_BLOCO: Record<Bloco["id"], Grupo> = {
@@ -405,7 +405,7 @@ const DO_BLOCO: Record<Bloco["id"], Grupo> = {
   variaveis: "variavel",
 };
 
-// Sobra = entradas − fixas − parcelas − variáveis − guardar, com as exceções
+// Sobra = entradas − fixas − cartão − variáveis − guardar, com as exceções
 // (IPVA, viagem) no previsto. No realizado as exceções não entram: o gasto de
 // verdade delas já cai na categoria dele (fixa ou variável). O realizado da
 // sobra só aparece com o mês inteiro carregado (todo bloco com realizado).

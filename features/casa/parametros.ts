@@ -53,3 +53,9 @@ export const mesCurto = (mes: string) =>
 // "2026-12-07" → "07/12"
 export const diaMes = (d: string | null) =>
   d ? `${d.slice(8, 10)}/${d.slice(5, 7)}` : "—";
+
+// "2027-01" → "2026-12"
+export const mesAnterior = (mes: string) =>
+  mes.endsWith("-01")
+    ? `${Number(mes.slice(0, 4)) - 1}-12`
+    : `${mes.slice(0, 5)}${String(Number(mes.slice(5)) - 1).padStart(2, "0")}`;

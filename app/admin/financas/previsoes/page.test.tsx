@@ -113,7 +113,8 @@ const rotas: Parameters<typeof criarFakeDb>[0] = [
         linhaOrc("entrada", "Salário teste", "5000", null, "cat-1"),
         linhaOrc("entrada", "Bico teste", "2000", null, "cat-2", "incerta"),
         linhaOrc("fixa", "Aluguel teste", "1800", null, "cat-3"),
-        linhaOrc("parcela", "Parcelas de cartão", "300", null, null),
+        linhaOrc("parcela", "Faturas teste", "400", null, null, "provavel"),
+        linhaOrc("parcela", "Devolvido teste", "-100", null, null, "provavel"),
         linhaOrc("variavel", "Mercado teste", "1200", null, "cat-4"),
       ].map((l) => ({ ...l, mes: "2027-01" })),
     ],
@@ -210,13 +211,16 @@ describe("/admin/financas/previsoes — dono", () => {
     for (const t of [
       "Entradas",
       "Fixas",
-      "Parcelas de cartão",
+      "Cartão",
+      "Faturas teste",
+      "Devolvido teste",
+      "(estimativa)",
       "Variáveis",
       "Guardar",
       "Sobra",
     ])
       expect(html).toContain(t);
-    // 7000 − 1800 − 300 − 1200 − guardar 600 = 3100
+    // 7000 − 1800 − (400 − 100) − 1200 − guardar 600 = 3100
     expect(html).toMatch(/R\$\s3\.100,00/);
     expect(html).toContain("(a informar)");
     expect(html).toContain("das entradas ainda são incertos");
@@ -266,6 +270,27 @@ describe("/admin/financas/previsoes — dono", () => {
     const html = renderToStaticMarkup(await pagina("2026-12"));
     expect(html).toMatch(texto);
     expect(html.search(texto)).toBeLessThan(html.indexOf("<table"));
+  });
+
+  it("cartão: desconta o devolvido, não edita e leva às compras do mês anterior", async () => {
+    comUsuario("dono@y.com");
+    estado.db = criarFakeDb([
+      [
+        /v_orcamento_linha/,
+        [
+          linhaOrc("entrada", "Salário teste", "5000", "5000", "cat-1"),
+          linhaOrc("parcela", "Faturas teste", "3000", "3000", null),
+          linhaOrc("parcela", "Devolvido teste", "-600", "-500", null),
+        ].map((l) => ({ ...l, mes: "2026-12" })),
+      ],
+      ...rotas,
+    ]);
+    const html = renderToStaticMarkup(await pagina("2026-12"));
+    expect(html).toMatch(/R\$\s2\.500,00/); // 3000 − 500
+    expect(html).toMatch(/Pelo realizado, sobram R\$\s1\.900,00/); // 5000 − 2500 − guardar 600
+    expect(html).toContain('href="/admin/financas?mes=2026-11"');
+    expect(html).not.toContain("(estimativa)");
+    expect(html).not.toContain('aria-label="Realizado de Faturas teste');
   });
 
   it("realizado corrigido à mão: mostra o valor da carga e o botão de voltar", async () => {
